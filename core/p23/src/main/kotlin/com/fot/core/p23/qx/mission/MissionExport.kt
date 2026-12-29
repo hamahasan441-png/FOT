@@ -90,6 +90,41 @@ class MissionExport(
                 o.row("rule", "strategy", "origin", "state", "verdict", "trades", "mean_r", "net_return_pct", "plan", "why")
                 for (c in m.candidates) o.row(c.number, c.draft.recipe.summary(), c.origin, c.state.name, c.verdict, c.trades, c.expectancyR, c.netReturnPct, c.planId, c.critique?.text() ?: c.note)
             }
+            m.levelRun?.let { study ->
+                say("Verifying committed outer windows")
+                val records = try { missions.levelRecords(id) } catch (_: IllegalStateException) {
+                    return ExportResult.Stopped("Incomplete or damaged level evidence. No manifest was issued.")
+                }
+                if (records.size != study.receipts.size) return ExportResult.Stopped("Missing outer windows.")
+                for (record in records) {
+                    if (interrupted()) return ExportResult.Stopped("Stopped. The file is not complete.")
+                    val folder = "levels/window-${record.choice.index + 1}"
+                    entry("$folder/record.json") { out ->
+                        out.append(Json.encodeToString(com.fot.core.p23.qx.mission.levels.LevelRecord.serializer(), record))
+                    }
+                    entry("$folder/trades.csv") { o ->
+                        o.row("mission", "synthetic", "rule", "chosen", "event", "direction", "confirmation_ms", "order_ms",
+                            "fill_ms", "exit_ms", "entry", "exit", "stop", "target", "quantity", "risk", "gross", "spread",
+                            "slippage", "fees", "net", "net_r", "reason", "ambiguous")
+                        for ((rule, ledger) in record.ledgers) for (t in ledger.trades) {
+                            o.row(id, record.synthetic, rule, rule == record.choice.rule.name, t.event, t.direction, t.decisionMs,
+                                t.orderMs, t.entryMs, t.exitMs, t.entry, t.exit, t.stop, t.target, t.quantity, t.risk, t.gross,
+                                t.spread, t.slippage, t.fees, t.net, t.r, t.reason, t.ambiguous)
+                        }
+                    }
+                }
+                study.validation?.let { v ->
+                    entry("levels/equity.csv") { o ->
+                        o.row("utc_day", "net_r", "equity_r", "drawdown_r")
+                        val days = records.flatMap { it.days }.distinct()
+                        val metrics = v.selected.metrics
+                        days.forEachIndexed { index, day ->
+                            val equity = metrics.equity[index]
+                            o.row(time(day), equity - (metrics.equity.getOrNull(index - 1) ?: 0.0), equity, -metrics.underwater[index])
+                        }
+                    }
+                }
+            }
             for (c in m.candidates) {
                 val plan = c.planId?.takeIf { c.state == CandidateState.TESTED } ?: continue
                 val folder = "rule-${c.number}"

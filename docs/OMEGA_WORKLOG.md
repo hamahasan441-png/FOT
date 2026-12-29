@@ -792,3 +792,24 @@ requests the model did not finish even the first question of the exam. What was 
 **Not run:** the model on a phone. Speed, memory and the marks on the graphics chip are open. The model file is not in the repository.
 
 **Next step:** the owner imports the file, presses "Test it" and starts the exam.
+
+## 2026-12-29 • Master AI preservation and the first price-level study
+
+The supplied work branch was a fast-forward ancestor of the current Android default branch.
+The baseline is `e6deb83c8bb7fa498b2d8ec33bb239289c7fd5dd`. This includes the phone model.
+A separate unchanged worktree supplied the fixtures, discovery counts and upgrade samples.
+The JDK 21 wrapper run resumed after interruption. XMLs show 2,565 tests, 2,554 passed,
+11 skipped and no failures. The tests cover the JVM and Robolectric. No connected phone was used.
+
+* The original Dukascopy Python suite passed 16/16 without PyArrow and failed 1/16 with it.
+  The CSV status assertion depended on an incidental Parquet fallback message. Both modes now
+  pass 17/17 with exact CSV records and a Parquet round trip in the installed mode.
+* The first Android core slice uses a single authorized MissionRunner, a frozen protocol, closed
+  M5/M15/H1 context, timestamp-only reserve planning, chronological fitting, replay and an
+  integrity-checked evidence archive. The first focused wrapper run discovered 100 tests,
+  passed all 100 and skipped none, including 14 new level tests. These are engineering fixtures.
+* The real VectorBT 1.2.3 worker processed one small test request separately from its eight
+  service tests. No Android dependency was added. No inference provider was contacted.
+* Prior evidence in Foxtrader disqualifies a shared gold reserve starting 2025-12-01.
+  The first full candidate interval after that exposure is [2026-01-01, 2027-01-01) UTC.
+  No claim of unseen prices or positive performance is made.

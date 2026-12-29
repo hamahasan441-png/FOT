@@ -56,6 +56,8 @@ data class PowerRules(
     @EncodeDefault(EncodeDefault.Mode.NEVER) val profile: ResourceProfile = ResourceProfile.BALANCED,
     /** The owner paused a mission, so none of the queue begins by itself until the owner starts one. */
     @EncodeDefault(EncodeDefault.Mode.NEVER) val queueHeld: Boolean = false,
+    /** Applies to new drafts only. Existing approved work and evidence remain accessible. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val levelStudies: Boolean = true,
 ) {
     /** What FOT may use now. A warm phone gets the smallest profile until it has cooled down. */
     fun pace(now: PhoneState): ResourceProfile = if (now.heat == PhoneHeat.NORMAL) profile else ResourceProfile.ECO

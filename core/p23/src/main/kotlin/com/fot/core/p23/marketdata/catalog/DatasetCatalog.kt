@@ -146,6 +146,19 @@ class FileDatasetCatalog(
         return list().filter { m -> parts(m).any { it in own } }.mapTo(HashSet(own + datasetId)) { it.datasetId }
     }
 
+    /** Reservations are broader than price identity. Imports with matching content or the same
+     * underlying instrument share a cutoff across resolutions, venues and filenames. They never share fills. */
+    fun researchScope(datasetId: String): Set<String> {
+        val own = get(datasetId) ?: return setOf(datasetId)
+        val instruments = listOfNotNull(own.instrument, own.other?.instrument).mapTo(HashSet(), ::researchSymbol)
+        val linked = sameBars(datasetId).toMutableSet()
+        for (m in list()) {
+            if (m.fingerprint == own.fingerprint || researchSymbol(m.instrument) in instruments ||
+                m.other?.instrument?.let(::researchSymbol) in instruments) linked += m.datasetId
+        }
+        return linked
+    }
+
     override fun find(query: DatasetQuery): List<DatasetManifest> = list().filter { m ->
         (query.instrument == null || m.instrument.equals(query.instrument, ignoreCase = true)) &&
             (query.timeframe == null || m.resolution.timeframe == query.timeframe) &&
@@ -158,6 +171,23 @@ class FileDatasetCatalog(
     }
 
     override fun records(datasetId: String): RecordTable? = records(datasetId, Long.MIN_VALUE, Long.MAX_VALUE)
+
+    /** Eligibility pass. Parse only the timestamp, even for a reserved or inaccessible interval. */
+    fun times(datasetId: String, fromMs: Long, toMs: Long, visit: (Long) -> Unit): Int {
+        require(DatasetManifest.isValidId(datasetId) && fromMs <= toMs)
+        var count = 0
+        File(File(baseDir, datasetId), RECORDS_FILE).bufferedReader(Charsets.UTF_8, 1 shl 16).useLines { lines ->
+            for (row in lines.drop(1)) {
+                if (row.isEmpty()) continue
+                val at = row.substringBefore(',').toLong()
+                if (at in fromMs..toMs) {
+                    visit(at)
+                    count++
+                }
+            }
+        }
+        return count
+    }
 
     /** Rows with a timestamp in `[fromMs, toMs]`. Other rows are skipped after reading their timestamp. */
     fun records(datasetId: String, fromMs: Long, toMs: Long): RecordTable? {
@@ -180,7 +210,10 @@ class FileDatasetCatalog(
      * When [fromMs] and/or [toMs] are set, only rows with `fromMs <= openTime <= toMs` are parsed
      * and turned into candles; out-of-range rows are skipped after reading their timestamp.
      */
-    fun candles(datasetId: String, expectedRows: Long = 0L, fromMs: Long? = null, toMs: Long? = null): List<Candle>? {
+    fun candles(datasetId: String, expectedRows: Long = 0L, fromMs: Long? = null, toMs: Long? = null): List<Candle>? =
+        readCandles(datasetId, fromMs, toMs, {}, expectedRows)
+
+    internal fun readCandles(datasetId: String, fromMs: Long?, toMs: Long?, guard: () -> Unit, expectedRows: Long = 0L): List<Candle>? {
         if (!DatasetManifest.isValidId(datasetId)) return null
         val file = File(File(baseDir, datasetId), RECORDS_FILE)
         if (!file.isFile) return null
@@ -193,7 +226,9 @@ class FileDatasetCatalog(
             // Files without trade details or without the values of a perpetual end before those columns.
             val columns = if (rows.hasNext()) rows.next().count { it == ',' } + 1 else 0
             val cut = IntArray(maxOf(columns, 6))
+            var row = 0
             rows.forEach { line ->
+                if (row++ % 4096 == 0) guard()
                 if (line.isEmpty()) return@forEach
                 val first = line.indexOf(',')
                 if (first <= 0) return@forEach
@@ -337,5 +372,15 @@ class FileDatasetCatalog(
         private const val STAGING_PREFIX = ".staging-"
         /** About the length of one saved row. */
         private const val ROW_BYTES = 80L
+    }
+}
+
+/** Canonical only for exposure accounting. Never used to choose a price source. */
+internal fun researchSymbol(text: String): String {
+    val symbol = text.substringAfterLast(':').uppercase().filter { it.isLetterOrDigit() }
+    return when (symbol) {
+        "GOLD", "XAUUSD", "XAUUSDS" -> "XAUUSD"
+        "SILVER", "XAGUSD" -> "XAGUSD"
+        else -> symbol
     }
 }

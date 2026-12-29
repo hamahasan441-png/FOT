@@ -68,6 +68,7 @@ class P23JsonStore<T>(
             }
             return primaryResult.copy(quarantineFile = quarantined?.absolutePath)
         }
+        if (backupResult is StoreLoadResult.Loaded) return backupResult.copy(recoveredFromBackup = true)
         return backupResult ?: StoreLoadResult.Empty(hadFiles = file.exists() || backup1.exists() || backup2.exists())
     }
 
@@ -94,19 +95,46 @@ class P23JsonStore<T>(
         return StoreLoadResult.Loaded(decoded)
     }
 
-    fun save(value: T): Boolean {
+    fun save(value: T): Boolean = saveAs(value, schemaVersion)
+
+    /** Upgrade only on a successful write. A fresh writer must also honour a newer envelope on disk. */
+    fun saveAs(value: T, version: Int): Boolean = synchronized(locks[file.absolutePath.hashCode() and 63]) {
+        require(version in schemaVersion..maxSupportedSchemaVersion)
         lastSaveWarning = null
+        val current = if (file.isFile) file else if (backup1.isFile) backup1 else backup2
+        if (current.isFile) {
+            val existing = runCatching {
+                val prefix = current.bufferedReader().use { reader ->
+                    val chars = CharArray(96)
+                    String(chars, 0, reader.read(chars).coerceAtLeast(0))
+                }
+                heading.find(prefix)?.groupValues?.get(1)?.toIntOrNull() ?: run {
+                    val root = json.parseToJsonElement(current.readText()) as JsonObject
+                    (root["schemaVersion"] as JsonPrimitive).content.toInt()
+                }
+            }.getOrNull()
+            if (existing == null) {
+                lastSaveWarning = "Unreadable schema. Load and recover ${current.name} before saving."
+                return false
+            }
+            if (existing > version) blockedByNewerSchema = true
+        }
         if (blockedByNewerSchema) {
             lastSaveWarning = "Refusing to overwrite a newer unsupported schema file: ${file.name}"
             return false
         }
-        return runCatching { saveInternal(value) }.getOrElse { error ->
+        return runCatching { saveInternal(value, version) }.getOrElse { error ->
             lastSaveWarning = "Persistence failed for ${file.name}: ${error.javaClass.simpleName}: ${error.message ?: "unknown error"}"
             false
         }
     }
 
-    private fun saveInternal(value: T): Boolean {
+    private companion object {
+        val locks = Array(64) { Any() }
+        val heading = Regex("""^\{"schemaVersion":([0-9]+),""")
+    }
+
+    private fun saveInternal(value: T, version: Int): Boolean {
         val parent = file.parentFile
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             lastSaveWarning = "Could not create directory for ${file.name}"
@@ -115,7 +143,7 @@ class P23JsonStore<T>(
         val payloadText = json.encodeToString(serializer, value)
         val payloadElement = json.parseToJsonElement(payloadText)
         val envelope = buildJsonObject {
-            put("schemaVersion", schemaVersion)
+            put("schemaVersion", version)
             put("writtenAtEpochMs", nowMs())
             put("payloadSha256", Hashing.sha256(payloadElement.toString()))
             put("payload", payloadElement)

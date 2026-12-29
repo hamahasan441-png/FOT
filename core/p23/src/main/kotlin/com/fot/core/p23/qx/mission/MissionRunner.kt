@@ -34,6 +34,10 @@ import com.fot.core.p23.agent.knowledge.KnowledgeQuery
 import com.fot.core.p23.agent.knowledge.KnowledgeSearchResult
 import com.fot.core.p23.agent.knowledge.KnowledgeSubject
 import com.fot.core.p23.common.Hashing
+import com.fot.core.p23.marketdata.quotes.QuoteArchive
+import com.fot.core.p23.qx.mission.levels.LevelResearch
+import com.fot.core.p23.qx.mission.levels.LevelRequest
+import com.fot.core.p23.qx.mission.levels.UtcRange
 import com.fot.core.p23.marketdata.catalog.CatalogSeriesProvider
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
@@ -114,21 +118,32 @@ class MissionRunner(
     private val searches: SearchStore? = null,
     /** What all research of this phone stores now, for the limit of a mission. */
     private val storedBytes: () -> Long = { 0L },
+    private val quotes: QuoteArchive? = null,
 ) {
     sealed interface Created {
-        data class Saved(val mission: ResearchMission) : Created
+        data class Saved(val mission: ResearchMission, val reused: Boolean = false) : Created
         data class Refused(val reason: String) : Created
     }
 
     /** [datasetId] is a dataset that the owner chose, or empty to look for one. */
-    fun create(text: String, budget: MissionBudget, model: String = "", datasetId: String = "", notBeforeMs: Long? = null): Created {
+    fun create(text: String, budget: MissionBudget, model: String = "", datasetId: String = "", notBeforeMs: Long? = null,
+        requestId: String = "", original: String = ""): Created = synchronized(creation) {
+        if (requestId.isNotEmpty() && !requestId.matches(Regex("[a-zA-Z0-9._-]{1,128}")) ||
+            original.length > ResearchGoal.MAX_TEXT) return Created.Refused("Invalid research request.")
+        val mandate = if (requestId.isEmpty()) null else MissionMandate(
+            MissionForm(datasetId, 0, 0, text, budget, model, requestId = requestId, originalGoal = original),
+            notBeforeMs, "", automaticRange = true).freeze()
+        if (mandate != null) store.all()?.firstOrNull { it.mandate?.form?.requestId == requestId }?.let {
+            return if (it.mandate == mandate) Created.Saved(it, reused = true)
+            else Created.Refused("The original proposal already has a different approved configuration.")
+        }
         if (notBeforeMs != null && notBeforeMs <= nowMs()) return Created.Refused("Choose a start time in the future.")
         if (text.trim().length !in 8..ResearchGoal.MAX_TEXT) return Created.Refused("Write what to research in 8 to ${ResearchGoal.MAX_TEXT} characters.")
         budget.problem()?.let { return Created.Refused(it) }
         if (budget.aiProposals > 0 && model.isBlank()) return Created.Refused("AI proposals need a model. Choose one or set the number of proposals to 0.")
         if (store.all() == null) return Created.Refused("An earlier mission cannot be read. It may reserve data, so no new mission starts.")
         val goal = ResearchGoal.parse(text, catalog.list().map { it.instrument }).forMission()
-        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, budget, model.trim(), datasetId,
+        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, budget, model.trim(), datasetId, mandate = mandate,
             turn = notBeforeMs?.let { MissionTurn.NORMAL }, notBeforeMs = notBeforeMs)
         return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
     }
@@ -138,11 +153,43 @@ class MissionRunner(
      * market or timeframe than the dataset is refused here, before anything runs. [proposedBy] names who wrote it down when it was
      * not the owner. It never starts here.
      */
-    fun create(form: MissionForm, proposedBy: String = "", notBeforeMs: Long? = null): Created {
+    fun create(form: MissionForm, proposedBy: String = "", notBeforeMs: Long? = null): Created = try {
+        synchronized(creation) {
+            store.exclusive("create", { Created.Refused("Another mission is being saved. Check the queue.") }) {
+                createOnce(form, proposedBy, notBeforeMs)
+            }
+        }
+    } catch (_: java.io.IOException) { Created.Refused("The research folder is unavailable.") }
+
+    private fun createOnce(form: MissionForm, proposedBy: String, notBeforeMs: Long?): Created {
+        if (form.originalGoal.length > ResearchGoal.MAX_TEXT || listOf(form.requestId, form.parentMission, form.taskId).any {
+                it.isNotEmpty() && !it.matches(Regex("[a-zA-Z0-9._-]{1,128}"))
+            }) return Created.Refused("Invalid goal or proposal reference.")
+        val mandate = MissionMandate(form, notBeforeMs, proposedBy).freeze()
+        val previous = store.all() ?: return Created.Refused("An earlier mission cannot be read. It may reserve data, so no new mission starts.")
+        if (form.requestId.isNotEmpty()) previous.firstOrNull { it.mandate?.form?.requestId == form.requestId }?.let {
+            return if (it.mandate == mandate) Created.Saved(it, reused = true)
+            else Created.Refused("This version was already saved. Review a new version before changing the scope.")
+        }
+        if (form.parentMission.isNotEmpty() && previous.none { it.id == form.parentMission })
+            return Created.Refused("The parent mission is missing.")
         if (notBeforeMs != null && proposedBy.isNotEmpty()) return Created.Refused("Only the owner can schedule a mission.")
         if (notBeforeMs != null && notBeforeMs <= nowMs()) return Created.Refused("Choose a start time in the future.")
         val d = catalog.get(form.datasetId) ?: return Created.Refused("Choose the data of the mission.")
-        refuses(d)?.let { return Created.Refused(it) }
+        val request = form.levels
+        if (request == null) refuses(d)?.let { return Created.Refused(it) }
+        else {
+            if (form.tournament || form.model.isNotBlank()) return Created.Refused("A level study is a local, fixed comparison.")
+            if (form.fromMs < 0 || form.toMs <= form.fromMs || form.toMs == Long.MAX_VALUE) return Created.Refused("Invalid M5 date range.")
+            val range = UtcRange(form.fromMs, form.toMs + 1)
+            request.sourceProblem(d)?.let { return Created.Refused(it) }
+            request.problem(form.budget, range)?.let { return Created.Refused(it) }
+            val reserve = request.calendar?.schedule(range)?.reserve
+            if (reserve != null && !request.exploratory) {
+                LevelRequest.exposureNote(d.instrument, reserve)?.let { return Created.Refused(it) }
+                if (range.until > nowMs()) return Created.Refused("Wait for the requested UTC months to finish before starting.")
+            }
+        }
         val step = d.resolution.timeframe!!
         if (form.fromMs >= form.toMs) return Created.Refused("The first day must be before the last one.")
         if (form.toMs < d.timeRangeUtc.firstEventMs || form.fromMs > d.timeRangeUtc.lastEventMs)
@@ -155,14 +202,14 @@ class MissionRunner(
         if (idea.length > ResearchGoal.MAX_TEXT) return Created.Refused("Write the idea in at most ${ResearchGoal.MAX_TEXT} characters.")
         form.budget.problem()?.let { return Created.Refused(it) }
         if (form.budget.aiProposals > 0 && form.model.isBlank()) return Created.Refused("AI proposals need a model. Choose one or set the number of proposals to 0.")
-        if (store.all() == null) return Created.Refused("An earlier mission cannot be read. It may reserve data, so no new mission starts.")
         val said = ResearchGoal.parse(idea, catalog.list().map { it.instrument })
         if (said.symbols.isNotEmpty() && !said.matches(d.instrument)) return Created.Refused("The idea is about ${said.market} and the chosen dataset holds ${d.instrument}.")
         if (said.timeframe != null && said.timeframe != step) return Created.Refused("The idea names ${said.timeframe.label} bars and the chosen dataset has ${step.label}.")
-        val text = if (form.tournament) "Strategy tournament on ${d.instrument} ${step.label} after costs." else idea.ifEmpty { "Find a strategy for ${d.instrument} ${step.label} that holds after costs." }
+        val text = if (request != null) idea.ifEmpty { "Predict bounce or break before the first touch on ${d.instrument} M5 and test confirmation after costs." }
+        else if (form.tournament) "Strategy tournament on ${d.instrument} ${step.label} after costs." else idea.ifEmpty { "Find a strategy for ${d.instrument} ${step.label} that holds after costs." }
         // The dates of the form count, whatever length the idea names.
         val goal = said.copy(text = text, topics = if (form.tournament) listOf(MissionTopic.STRATEGIES) else said.topics, market = d.instrument, symbols = listOf(ResearchGoal.plain(d.instrument)), timeframe = step, days = null, fromMs = form.fromMs, toMs = form.toMs)
-        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, form.budget, form.model.trim(), d.datasetId, proposedBy = proposedBy, tournament = form.tournament,
+        val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, form.budget, form.model.trim(), d.datasetId, proposedBy = proposedBy, tournament = form.tournament, mandate = mandate,
             turn = notBeforeMs?.let { MissionTurn.NORMAL }, notBeforeMs = notBeforeMs)
         return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
     }
@@ -204,12 +251,15 @@ class MissionRunner(
     /** The owner accepts a shorter history than the instruction names, or chooses a dataset. */
     fun answer(id: String, acceptShorter: Boolean = false, datasetId: String = ""): ResearchMission? {
         val m = store.load(id) ?: return null
-        if (m.state.finished || m.data != null) return m
+        if (m.state.finished || m.data != null || m.levelRequest != null) return m
         return m.copy(state = MissionState.READY, message = "", acceptShorter = acceptShorter || m.acceptShorter, datasetId = datasetId.ifEmpty { m.datasetId }).also(store::save)
     }
 
     /** Works until the mission is complete, needs something or [token] is cancelled. [changed] sees every saved state. */
-    fun run(id: String, token: OptimizationCancellation, changed: (ResearchMission) -> Unit = {}): ResearchMission? {
+    fun run(id: String, token: OptimizationCancellation, changed: (ResearchMission) -> Unit = {}): ResearchMission? =
+        store.exclusive("run", { store.load(id) }) { runExclusive(id, token, changed) }
+
+    private fun runExclusive(id: String, token: OptimizationCancellation, changed: (ResearchMission) -> Unit): ResearchMission? {
         val m = store.load(id) ?: return null
         if (m.state.finished || (m.notBeforeMs ?: 0L) > nowMs()) return m
         // A saved mission that still runs is one whose app was ended.
@@ -230,6 +280,15 @@ class MissionRunner(
         private val usedUp get() = overTime || overStorage
         private val data get() = m.data!!
         private var loaded: MarketSeries? = null
+        private val levels by lazy {
+            LevelResearch(store, catalog, quotes, { m }, ::save, ::seenUntil, plans::developmentLimit, nowMs,
+                guard = {
+                    pausePoint()
+                    if (usedUp) throw Halt(MissionState.FAILED, if (overTime) "Approved time exhausted." else "Approved storage exhausted.")
+                },
+                remaining = { m.budget.maxStorageMb * 1_048_576L - maxOf(0L, storedBytes() - m.storedAtStart) },
+            )
+        }
 
         fun save(next: ResearchMission) {
             m = next.copy(usedMs = spent)
@@ -245,7 +304,16 @@ class MissionRunner(
                 while (true) {
                     val step = m.nextStep ?: break
                     pausePoint()
-                    val r = watched(step) { when (step) {
+                    val r = watched(step) {
+                        if (m.levelRequest != null && step != MissionStep.REPORT) {
+                            try {
+                                levels.step(step).let { Result(it.first, it.second) }
+                            } catch (e: IllegalArgumentException) {
+                                throw Halt(MissionState.FAILED, e.message ?: "Invalid level study.")
+                            } catch (e: IllegalStateException) {
+                                throw Halt(MissionState.FAILED, e.message ?: "Cannot verify the level study.")
+                            }
+                        } else when (step) {
                         MissionStep.GOAL -> goal()
                         MissionStep.DATA -> findData()
                         MissionStep.QUALITY -> quality()
@@ -281,7 +349,7 @@ class MissionRunner(
         // ---- What a watching chart is told
 
         /** The market of the mission and the bars that may be seen. The reserved bars at the end are never part of an event. */
-        private fun live() = m.data?.let { LiveMarket(it.instrument, it.timeframe.label, it.datasetId) }
+        private fun live() = m.data?.let { LiveMarket(it.instrument, it.timeframe.label, it.datasetId, m.levelRun?.plan?.synthetic ?: (m.levelRequest != null && catalog.get(it.datasetId)?.isSynthetic == true)) }
 
         private fun say(kind: ResearchEventKind, text: String, subject: String = "", role: ResearchRole = ResearchRole.MASTER_AI, source: String = "mission:${m.id}") {
             if (ResearchProbe.current() == null) return
@@ -417,12 +485,10 @@ class MissionRunner(
             m.budget.timing?.problem(kept.size)?.let { throw Halt(MissionState.FAILED, it) }
             // Bars that any earlier research has read are no independent test.
             val seen = seenUntil(d) ?: throw Halt(MissionState.FAILED, "Earlier research cannot be read, so it is not known which data it used.")
-            val holdoutFrom = maxOf(boundary, seen)
-            val table = catalog.records(d.datasetId, holdoutFrom, data.lastMs)
-            val bars = table?.size ?: 0
+            val bars = catalog.times(d.datasetId, boundary, data.lastMs) {}
             val problem = when {
+                seen > boundary -> "Earlier research already used part of the final interval. Import newer bars to confirm a rule."
                 bars >= MIN_HOLDOUT_BARS -> ""
-                seen > boundary -> "Earlier research already used the bars at the end of this history. Import newer bars to confirm a rule."
                 else -> "Only $bars bars are left at the end, and $MIN_HOLDOUT_BARS are needed."
             }
             save(m.copy(data = data.copy(fromMs = kept.first().openTimeEpochMs, developmentToMs = kept.last().openTimeEpochMs, developmentBars = kept.size,
@@ -1169,8 +1235,8 @@ class MissionRunner(
 
         private fun holdoutBarsFrom(): Long {
             val seen = seenUntil(manifest()) ?: throw Halt(MissionState.FAILED, "Earlier research cannot be read, so it is not known which data it used.")
-            val from = maxOf(data.holdoutFromMs, seen)
-            if ((catalog.records(data.datasetId, from, data.lastMs)?.size ?: 0) < MIN_HOLDOUT_BARS) throw Halt(MissionState.FAILED, "Other research read the reserved bars while this mission was running. The rule cannot be confirmed with them.")
+            val from = data.holdoutFromMs
+            if (seen > from || catalog.times(data.datasetId, from, data.lastMs) {} < MIN_HOLDOUT_BARS) throw Halt(MissionState.FAILED, "Other research read the reserved bars while this mission was running. The rule cannot be confirmed with them.")
             return from
         }
 
@@ -1252,6 +1318,7 @@ class MissionRunner(
     }
 
     companion object {
+        private val creation = Any()
         const val SOURCE = "local/research-mission"
         /** Why a mission cannot use a dataset, or null. */
         fun refuses(d: DatasetManifest): String? = if (d.resolution.timeframe == null) "The chosen dataset holds no bars." else FactorMarket.blocked(d)
