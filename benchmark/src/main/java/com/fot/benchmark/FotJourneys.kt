@@ -7,15 +7,27 @@ import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
 
 const val FOT_PACKAGE = "com.fot.app"
 private const val UI_TIMEOUT_MS = 15_000L
 private const val RUN_TIMEOUT_MS = 60_000L
-private const val FIRST_START_MS = 3_000L
+private const val FIRST_START_MS = 30_000L
+
+private fun resource(tag: String) =
+    By.res(Pattern.compile("(?:com\\.fot\\.app:id/)?" + Pattern.quote(tag)))
+
+/** Limit diagnostics to known control names. No screen text, input field or chart data. */
+private fun MacrobenchmarkScope.missing(target: String): Nothing {
+    val controls = listOf("fot_root", "first_market", Tags.DEMO, Tags.CHART, Tags.RESEARCH,
+        "terminal_chart_pane_0", Tags.SECTIONS, "quant_section_list", Tags.BACKTEST_CONTENT,
+        Tags.RUN_BACKTEST, Tags.MESSAGE).filter { device.hasObject(resource(it)) }
+    error("FOT UI missing $target, foreground=${device.currentPackageName}, visible=$controls")
+}
 
 fun MacrobenchmarkScope.waitForDescContains(desc: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 =
     device.wait(Until.findObject(By.descContains(desc)), timeoutMs)
-        ?: error("FOT UI: description not found: $desc")
+        ?: missing(desc)
 
 /** Starts the app from the launcher and waits until the terminal chart is on screen. */
 fun MacrobenchmarkScope.launchTerminal() {
@@ -28,7 +40,35 @@ fun MacrobenchmarkScope.launchTerminal() {
 
 /** A new phone asks for a market first. The measurements need no network, so they take the made-up prices. */
 fun MacrobenchmarkScope.chooseDemo() {
-    device.wait(Until.findObject(By.res(Tags.DEMO)), FIRST_START_MS)?.click()
+    val deadline = SystemClock.uptimeMillis() + FIRST_START_MS
+    var swipes = 0
+    while (SystemClock.uptimeMillis() < deadline) {
+        if (device.hasObject(By.descContains("Interactive chart"))) return
+        // A warm launch can resume the previous Backtest Lab result.
+        if (device.hasObject(resource(Tags.SECTIONS))) {
+            openChart()
+            return
+        }
+        val demo = device.findObject(resource(Tags.DEMO))
+            ?: device.findObject(By.text("Look around with made-up prices"))
+        if (demo != null && !demo.visibleBounds.isEmpty) {
+            demo.click()
+            return
+        }
+        if (swipes < 3 && scrollUpInside("first_market")) swipes++
+        else SystemClock.sleep(200)
+    }
+    missing("demo or interactive chart")
+}
+
+/** Scroll only inside the expected list. Always locate the real button again before clicking. */
+private fun MacrobenchmarkScope.scrollUpInside(container: String): Boolean {
+    val rect = device.findObject(resource(container))?.visibleBounds ?: return false
+    if (rect.isEmpty) return false
+    val margin = rect.height() / 4
+    device.swipe(rect.centerX(), rect.bottom - margin, rect.centerX(), rect.top + margin, 30)
+    device.waitForIdle(1_000L)
+    return true
 }
 
 /** For measurements of the start itself: the question for a market is answered before the first one. */
@@ -56,8 +96,22 @@ object Tags {
     const val MESSAGE = "quant_message"
 }
 
-fun MacrobenchmarkScope.waitForTag(tag: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 =
-    device.wait(Until.findObject(By.res(tag)), timeoutMs) ?: error("FOT UI: tag not found: $tag")
+fun MacrobenchmarkScope.waitForTag(tag: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 {
+    val container = when (tag) {
+        Tags.BACKTEST_LAB -> "quant_section_list"
+        Tags.RUN_BACKTEST -> Tags.BACKTEST_CONTENT
+        else -> null
+    }
+    if (container != null) {
+        device.wait(Until.hasObject(resource(container)), timeoutMs)
+        repeat(6) {
+            val control = device.findObject(resource(tag))
+            if (control != null && !control.visibleBounds.isEmpty) return control
+            if (!scrollUpInside(container)) return@repeat
+        }
+    }
+    return device.wait(Until.findObject(resource(tag)), timeoutMs) ?: missing(tag)
+}
 
 /** Opens Research and its Backtest Lab section. */
 fun MacrobenchmarkScope.openBacktestLab() {
@@ -73,8 +127,8 @@ fun MacrobenchmarkScope.runBacktestLabToResult() {
     waitForTag(Tags.RUN_BACKTEST).click()
     waitForDescContains("Interactive chart")
     waitForTag(Tags.RESEARCH).click()
-    device.wait(Until.findObject(By.res(Tags.MESSAGE).textContains("Backtest Lab run")), RUN_TIMEOUT_MS)
-        ?: error("FOT UI: Backtest Lab run result not shown")
+    device.wait(Until.findObject(resource(Tags.MESSAGE).textContains("Backtest Lab run")), RUN_TIMEOUT_MS)
+        ?: missing("Backtest Lab run result")
     device.waitForIdle()
 }
 

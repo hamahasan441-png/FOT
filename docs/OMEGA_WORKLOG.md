@@ -942,3 +942,17 @@ snapshot. Keep the existing Gradle-managed target for local use. The hosted jobs
 start fresh, isolated API 35 AOSP Pixel 6 emulators without snapshots, use the same
 benchmark variant via connectedCheck, and verify the requested journey names in
 the resulting instrumentation XML. The emulator report remains informational.
+
+## 2026-12-30 • Delivery plan, device journeys and benchmark findings
+
+See the [detailed Sorani plan](OMEGA_PLAN_CKB.md) for all seven revisions, completed
+steps, evidence and remaining acceptance checks. [Standard Android CI](https://github.com/hamahasan441-png/FOT/actions/runs/52667549340)
+passed at `2f124366`. [The separate emulator jobs](https://github.com/hamahasan441-png/FOT/actions/runs/52667548729)
+reached instrumentation but both timed out waiting for the chart. The previous
+three-second optional demo lookup could silently continue without selecting a market.
+Wait for the chart, the explicit synthetic option or a resumed Research screen.
+Scroll in the named containers and report only control identifiers on failure.
+Check both instrumentation result sets on a clean Pixel 6 API 35 emulator.
+The latest successful [persistence and restore run](https://github.com/hamahasan441-png/FOT/actions/runs/52666991113)
+used app sources at `d287588d`. Local JVM opt-in checks found two budget overruns
+for knowledge ranking and catalog resolution. Check both again in isolation.

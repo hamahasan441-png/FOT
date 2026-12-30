@@ -263,6 +263,7 @@ jobs:
           timeout 300 adb wait-for-device
           timeout 300 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -qx 1; do sleep 2; done'
           adb shell getprop ro.build.fingerprint
+          adb shell wm dismiss-keyguard
           ./gradlew --max-workers=1 :benchmark:connectedCheck -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules="$RULE" --console=plain
           python3 - <<'PY'
           from pathlib import Path

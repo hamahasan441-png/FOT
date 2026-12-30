@@ -1,6 +1,6 @@
 # ڕاپۆرتی گەشەپێدانی FOT OMEGA
 
-[تۆماری ٢٠ توانا و بەستەری کۆد و تاقیکردنەوە](OMEGA_REGISTER_CKB.md) · [سەرچاوە، مۆڵەت و ئەنجامی بەراوردی شەش پڕۆژە](OMEGA_DONOR_COMPARISON.md) · [تۆماری کار](OMEGA_WORKLOG.md)
+[پلانی ورد و کاری ماوە](OMEGA_PLAN_CKB.md) · [تۆماری ٢٠ توانا و بەستەری کۆد و تاقیکردنەوە](OMEGA_REGISTER_CKB.md) · [سەرچاوە، مۆڵەت و ئەنجامی بەراوردی شەش پڕۆژە](OMEGA_DONOR_COMPARISON.md) · [تۆماری کار](OMEGA_WORKLOG.md)
 
 ## یەکەم توێژینەوە
 
