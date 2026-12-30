@@ -540,7 +540,9 @@ fun FotApp(
                     backups.notice?.let { notice -> LaunchedEffect(notice) { toasts.show(notice, FotTone.INFO); backups.noticeShown() } }
                 }
                 // One line of text, so the chart keeps its height. A wide screen shows it in the status bar.
-                if (!fullChart) AutopilotStrip(autonomousController, show = !showRail && currentRoute == TERMINAL_ROUTE)
+                if (!fullChart) {
+                    AutopilotStrip(autonomousController, show = !showRail && currentRoute == TERMINAL_ROUTE)
+                }
                 if (!fullChart) ShellStatusBar(source = shellStatus, compact = !showRail, onRisk = { openRoute("risk") }, jobs = { autopilotLine(autonomousController) })
                 if (!showRail && !fullChart) {
                     FotGroupBottomBar(items = FotNavGroups.items, selected = shownGroup, onSelect = navigateGroup, onSpeak = speak)

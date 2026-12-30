@@ -199,6 +199,34 @@ class AutopilotUiTest {
     }
 
     @Test
+    fun whatAPaidModelMayCostStandsOnTheCardAndTheOwnerCanTakeItAway() {
+        val c = controller(temp.newFolder())
+        c.chat.changeSettings(c.chat.settings.with("vendor/model", "2.50"))
+        show(c)
+        until { c.campaigns.view != null }
+        // The same idea in Sorani.
+        rule.onNodeWithTag("chat_input").performTextReplacement("دوای دابەزینی خێرا نرخ دەگەڕێتەوە")
+        click("chat_idea")
+        rule.onNodeWithTag("idea_claim").assertTextContains("a fast fall", substring = true)
+        click("idea_limits")
+        rule.onNodeWithTag("permission_cost").assertTextContains("$3")
+        shows("permission_card", "go to OpenRouter")
+        repeat(3) { click("permission_cost_less") }
+        rule.onNodeWithTag("permission_cost").assertTextContains("$0")
+        shows("permission_card", "No model is asked")
+        click("permission_cost_more")
+        click("permission_terms")
+        until { c.campaigns.view!!.terms }
+        click("permission_yes")
+        until { c.campaigns.view?.active != null }
+        val p = c.campaigns.view!!.active!!.permission
+        assertEquals("1" to "vendor/model", p.aiCapUsd to p.model)
+        assertEquals("an idea without a market begins on all of them", 6, p.markets.size)
+        c.campaigns.end(c.campaigns.view!!.active!!.id)
+        until { c.campaigns.view!!.active == null }
+    }
+
+    @Test
     fun onlyTheOwnerGivesAnEngineAVoiceAndOneTapStopsAll() {
         val dir = temp.newFolder()
         val recipe = QxStrategyRecipe(QxRecipeFamily.FACTOR_SCORE, 20, 50, 14, 50, 1.5, 2.0, "Sellers are done when volume dries up at the low.", "The market only rises.", "-1 * delta(close, 7)", 60, 1.0)

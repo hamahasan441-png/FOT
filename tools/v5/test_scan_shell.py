@@ -112,6 +112,18 @@ class ScanShellProofTest(unittest.TestCase):
         self.mutate(scan_shell.LAB, "LabChart(controller, m,", "MissingChart(controller, m,")
         self.assert_fails("the chart of the Lab must name the source of the prices")
 
+    def test_a_campaign_with_a_chart_of_its_own_fails(self) -> None:
+        self.mutate(scan_shell.LAB, "if (m != null) LabChart(controller, m, modifier)", "if (m != null) FotChartPane(controller.labTerminal, modifier)")
+        self.assert_fails("the chart of the Lab must name the source of the prices")
+
+    def test_a_frame_that_draws_beside_the_shared_chart_fails(self) -> None:
+        for old in ("chart(Modifier.weight(wideChart)", "chart(Modifier.weight(tallChart)"):
+            with self.subTest(old):
+                self.tearDown()
+                self.setUp()
+                self.mutate(scan_shell.LAB, old, "Other" + old)
+                self.assert_fails("the chart of the Lab must name the source of the prices")
+
     def test_a_second_nav_host_fails(self) -> None:
         self.mutate(scan_shell.APP, "NavHost(navController = navController", "NavHost(navController = navController, x = NavHost(y)", 1)
         self.assert_fails("exactly one NavHost")
