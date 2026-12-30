@@ -1,6 +1,7 @@
 package com.fot.core.p23.qx.mission
 
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.qx.QxRecipeFamily
 import com.fot.core.p23.qx.QxStrategyRecipe
 import kotlinx.serialization.Serializable
 
@@ -18,6 +19,8 @@ enum class QuestionKind(val label: String) {
     /** A search over many formulas. It has no reason of its own. */
     FACTORS("Search over formulas"),
     SCHOOL("School study with directional controls"),
+    /** One hypothesis of a campaign. It is not chosen by the researcher and does not change what that one asks. */
+    CAMPAIGN("Hypothesis of a campaign"),
 }
 
 /** A rule that a question brings with it, and the plan on another market that it came from, or empty. */
@@ -41,11 +44,20 @@ data class MissionQuestion(
     val why: String,
     val rules: List<QuestionRule> = emptyList(),
 ) {
+    /** The question is one rule that is tested as it is. A first look or a second try would change what is asked. */
+    val asItIs: Boolean get() = kind == QuestionKind.ELSEWHERE || kind == QuestionKind.CAMPAIGN && rules.any { it.fromPlan.isNotEmpty() || it.recipe.family != QxRecipeFamily.FACTOR_SCORE }
+    /** True when no rule may be made besides those of the question. */
+    val fixed: Boolean get() = kind == QuestionKind.ELSEWHERE || kind == QuestionKind.SCHOOL || kind == QuestionKind.CAMPAIGN
     val key: String get() = "${kind.name}|$group|$symbol|${timeframe.name}"
     val topics: List<MissionTopic> get() = when (kind) {
-        QuestionKind.ELSEWHERE, QuestionKind.SCHOOL -> rules.map { MissionTopic.of(it.recipe.family) }.distinct()
+        QuestionKind.ELSEWHERE, QuestionKind.SCHOOL, QuestionKind.CAMPAIGN -> rules.map { MissionTopic.of(it.recipe.family) }.distinct()
         QuestionKind.CAUSE, QuestionKind.PAIR, QuestionKind.FACTORS -> listOf(MissionTopic.FACTORS)
         QuestionKind.LEVELS -> listOf(MissionTopic.LEVELS)
         QuestionKind.KNOWN -> listOf(MissionTopic.TREND, MissionTopic.REVERSION)
     }
 }
+
+/** A mission that the researcher chose, not one of a campaign. */
+val ResearchMission.ofResearcher: Boolean get() = question != null && question.kind != QuestionKind.CAMPAIGN
+/** A hypothesis of a campaign. */
+val ResearchMission.ofCampaign: Boolean get() = question?.kind == QuestionKind.CAMPAIGN

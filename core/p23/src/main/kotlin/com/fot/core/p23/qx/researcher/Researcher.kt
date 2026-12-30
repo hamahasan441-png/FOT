@@ -22,10 +22,12 @@ import com.fot.core.p23.qx.mission.EarlierResearch
 import com.fot.core.p23.qx.mission.MissionReport
 import com.fot.core.p23.qx.mission.MissionRunner
 import com.fot.core.p23.qx.mission.MissionState
+import com.fot.core.p23.qx.mission.MissionQuestion
 import com.fot.core.p23.qx.mission.QuestionKind
 import com.fot.core.p23.qx.mission.MissionStore
 import com.fot.core.p23.qx.mission.ResearchGoal
 import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.core.p23.qx.mission.ofResearcher
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
 import kotlinx.serialization.Serializable
@@ -102,6 +104,8 @@ class Researcher(
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     /** What FOT may ask about. */
     private val markets: List<ResearchSeries> = ResearchSeries.ALL,
+    /** The bars of a market from this time on belong to a found engine that is watched there, or null. */
+    private val keeps: (String, Timeframe) -> Long? = { _, _ -> null },
 ) {
     /** What the app does for the researcher. Every call may take long. */
     interface Hands {
@@ -154,15 +158,15 @@ class Researcher(
         val tests = earlier.tests() ?: return null
         val refused = versions.all().filter { !StrategyEvolution.testable(it) }.mapNotNullTo(HashSet()) { it.parametersNew[StrategyEvolution.PLAN] }
         val selected = state.school
-        val datasets = markets.associateWith(::dataset)
+        val datasets = markets.associateWith(::forMission)
         val available = markets.filter { usable(it, datasets[it]) }
         val fields = available.mapNotNull { s -> datasets[s]?.let { s to FactorMarket.fields(it) } }.toMap()
         return QuestionBook(all, earlier.passed(tests).filter { it.planId !in refused }, tests, nowMs(), available, selected, fields)
     }
 
     /** A market can be asked about when its prices are here or can be had, and when the costs leave something. */
-    private fun usable(s: ResearchSeries, d: DatasetManifest? = dataset(s)): Boolean =
-        if (d == null) canDownload(s) else (state.costs[d.datasetId] ?: 0.0) <= MAX_COST
+    private fun usable(s: ResearchSeries, d: DatasetManifest? = forMission(s)): Boolean =
+        if (d == null) dataset(s) == null && canDownload(s) else (state.costs[d.datasetId] ?: 0.0) <= MAX_COST
 
     // ---- The work
 
@@ -178,7 +182,7 @@ class Researcher(
             if (!asked && !ResearcherLimits.isNight(nowMs(), zone())) return "It works at night, from ${ResearcherLimits.FROM_HOUR}:00 to ${ResearcherLimits.TO_HOUR}:00."
             hands.hold()?.let { return it }
             val all = missions.all() ?: return "A saved mission cannot be read. It may reserve data, so nothing new is asked."
-            val mine = all.filter { it.question != null }
+            val mine = all.filter { it.ofResearcher }
             tell(mine)?.let { return it }
 
             val open = mine.firstOrNull { !it.over }
@@ -209,11 +213,11 @@ class Researcher(
             val budget = use.budget ?: return if (use.rulesLeft == 0) "${ResearcherLimits.RULES_PER_MONTH} rules were tested this month. More would make every test stricter, so it goes on next month."
                 else "${ResearcherLimits.MISSIONS_PER_NIGHT} questions were asked this night. It goes on in the next one."
             val book = book(all) ?: return "Earlier tests cannot be read, so nothing new is asked."
-            val q = book.open.firstOrNull() ?: return if (markets.none { usable(it) }) NO_DATA else "Every question that FOT knows is answered with the prices so far. New months of prices bring new ones."
+            val q = book.open.firstOrNull { !readAlready(it, all) } ?: return if (markets.none { usable(it) }) NO_DATA else "Every question that FOT knows is answered with the prices so far. New months of prices bring new ones."
             val s = ResearchSeries(q.symbol, q.timeframe)
             refresh(s, hands)
             hands.hold()?.let { return it }
-            val d = dataset(s) ?: continue
+            val d = forMission(s) ?: continue
             if (costs(d) > MAX_COST) {
                 note(NoteKind.DATA, "The costs take ${percent(costs(d))} of a usual target on ${s.label}, so this market is not asked.")
                 continue
@@ -310,10 +314,28 @@ class Researcher(
     // ---- Prices
 
     /** The dataset with the newest prices of a market of the exchange that the desk follows. */
-    private fun dataset(s: ResearchSeries): DatasetManifest? = catalog.list().filter { d ->
-        d.instrumentType == InstrumentType.SPOT && d.assetClass == AssetClass.CRYPTO && ResearchGoal.plain(d.instrument) == s.symbol && d.resolution.timeframe == s.timeframe && FactorMarket.blocked(d) == null &&
+    internal fun dataset(s: ResearchSeries, untilMs: Long = Long.MAX_VALUE): DatasetManifest? = catalog.list().filter { d ->
+        d.instrumentType == InstrumentType.SPOT && d.assetClass == AssetClass.CRYPTO && ResearchGoal.plain(d.instrument) == s.symbol && d.resolution.timeframe == s.timeframe && FactorMarket.blocked(d) == null && d.timeRangeUtc.lastEventMs + s.timeframe.minutes * 60_000L <= untilMs &&
             d.timeRangeUtc.lastEventMs - d.timeRangeUtc.firstEventMs >= MIN_HISTORY_MS
     }.maxWithOrNull(compareBy({ month(it) }, { -it.timeRangeUtc.firstEventMs }, { it.datasetId }))
+
+    /**
+     * What a new mission may read. A mission keeps the end of its prices for itself. While a rule or an engine of this
+     * market is compared with new prices, a mission would take these away from it for good, so it gets the ones from before.
+     */
+    internal fun forMission(s: ResearchSeries): DatasetManifest? {
+        val rules = versions.all().filter { StrategyEvolution.isRule(it) && StrategyEvolution.testable(it) && StrategyEvolution.market(it) == s.symbol to s.timeframe }.mapNotNull { v ->
+            val known = v.parametersNew[StrategyEvolution.KNOWN_TO]?.toLongOrNull() ?: return@mapNotNull null
+            maxOf(known, forwardTests().orEmpty().filter { it.versionId == v.versionId && it.outcome == ForwardOutcome.BETTER }.maxOfOrNull { it.toMs + s.timeframe.minutes * 60_000L } ?: 0L)
+        }
+        return dataset(s, (rules + listOfNotNull(keeps(s.symbol, s.timeframe))).minOrNull() ?: Long.MAX_VALUE)
+    }
+
+    /** True when the same question got its answer from the same prices. */
+    private fun readAlready(q: MissionQuestion, all: List<ResearchMission>): Boolean {
+        val last = all.filter { it.question?.key == q.key && it.state == MissionState.COMPLETE }.maxByOrNull { it.createdAtMs } ?: return false
+        return last.data?.datasetId != null && last.data.datasetId == forMission(ResearchSeries(q.symbol, q.timeframe))?.datasetId
+    }
 
     private fun month(d: DatasetManifest) = YearMonth.from(Instant.ofEpochMilli(d.timeRangeUtc.lastEventMs).atZone(ZoneOffset.UTC))
     private fun wanted() = YearMonth.from(Instant.ofEpochMilli(nowMs()).atZone(ZoneOffset.UTC)).minusMonths(1)
@@ -321,7 +343,7 @@ class Researcher(
     private fun canDownload(s: ResearchSeries) = state.termsAcceptedAtMs > 0 && state.tried[s.label] != tonight()
 
     /** Gets the last complete month from the archive when it is missing. One try for each market and night. */
-    private fun refresh(s: ResearchSeries, hands: Hands) {
+    internal fun refresh(s: ResearchSeries, hands: Hands) {
         val have = dataset(s)?.let(::month)
         val wanted = wanted()
         if (have != null && have >= wanted || !canDownload(s)) return
@@ -344,7 +366,7 @@ class Researcher(
     }
 
     /** The costs of a trade as a part of a target of three usual ranges. The reserved end of the prices is not read. */
-    private fun costs(d: DatasetManifest): Double = state.costs[d.datasetId] ?: run {
+    internal fun costs(d: DatasetManifest): Double = state.costs[d.datasetId] ?: run {
         val from = d.timeRangeUtc.firstEventMs
         val to = from + ((d.timeRangeUtc.lastEventMs - from) * (1 - MissionRunner.HOLDOUT_SHARE)).toLong()
         val bars = (CatalogSeriesProvider(catalog).loadRange(d.datasetId, maxOf(from, to - COST_BARS * d.resolution.timeframe!!.minutes * 60_000L), to) as? CatalogLoad.Found)?.series?.candles.orEmpty()
@@ -359,7 +381,7 @@ class Researcher(
 
     fun checks(): List<SelfCheck> {
         val all = missions.all() ?: return listOf(SelfCheck("Missions", false, "A saved mission cannot be read. Nothing new is asked."))
-        val mine = all.filter { it.question != null }
+        val mine = all.filter { it.ofResearcher }
         val use = ResearcherLimits.use(all, nowMs(), zone())
         return listOf(
             SelfCheck("Limits", use.missionsTonight <= ResearcherLimits.MISSIONS_PER_NIGHT && use.rulesThisMonth <= ResearcherLimits.RULES_PER_MONTH,
@@ -418,7 +440,7 @@ class Researcher(
         /** Bars of four hours give few trades, so they need more years. All five markets exist since autumn 2020. */
         const val MONTHS_OF_LONG_BARS = 72L
         const val MONTHS_OF_SHORT_BARS = 48L
-        private const val MIN_HISTORY_MS = 365 * 86_400_000L
+        internal const val MIN_HISTORY_MS = 365 * 86_400_000L
         /** The paper engine warns from the same share of a target on. */
         const val MAX_COST = 0.25
         /** The usual target of the rules: twice a stop of 1.5 ranges. */

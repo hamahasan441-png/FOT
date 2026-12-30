@@ -1,34 +1,13 @@
 package com.fot.core.p23.qx.researcher
 
-import com.fot.core.autonomous.execution.RandomEntryTest
-import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
-import com.fot.core.p23.marketdata.catalog.CsvDatasetImporter
-import com.fot.core.p23.marketdata.catalog.CsvImportRequest
-import com.fot.core.p23.marketdata.catalog.DatasetLicence
-import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
-import com.fot.core.p23.marketdata.catalog.ImportResult
-import com.fot.core.p23.marketdata.catalog.InstrumentType
-import com.fot.core.p23.marketdata.fetch.BinanceArchiveOutcome
-import com.fot.core.p23.marketdata.fetch.BinanceArchiveRequest
-import com.fot.core.p23.qx.QxAiDraft
 import com.fot.core.p23.qx.evolution.StrategyEvolution
 import com.fot.core.p23.qx.mission.CandidateState
-import com.fot.core.p23.qx.mission.MissionCandidate
-import com.fot.core.p23.qx.mission.MissionCheck
-import com.fot.core.p23.qx.mission.MissionLogEntry
 import com.fot.core.p23.qx.mission.MissionState
-import com.fot.core.p23.qx.mission.MissionStep
 import com.fot.core.p23.qx.mission.QuestionKind
-import com.fot.core.p23.qx.mission.ResearchMission
-import com.fot.core.p23.qx.mission.TestPhone
 import java.time.YearMonth
 import java.time.ZoneOffset
 import java.util.Random
-import kotlin.math.PI
-import kotlin.math.exp
-import kotlin.math.ln
-import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -40,23 +19,11 @@ import org.junit.rules.TemporaryFolder
 class ResearcherTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    /** As in the archive, the file of a month comes on the third day after it. */
-    private fun archive(wave: (String) -> Double) = { lab: Lab, r: BinanceArchiveRequest ->
-        val to = YearMonth.parse(r.toMonth).plusMonths(1)
-        if (to.atDay(3).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() > lab.clock) BinanceArchiveOutcome.Failed("MONTH_NOT_AVAILABLE", "The archive has no file for ${r.toMonth}.", true)
-        else BinanceArchiveOutcome.Imported(import(lab.phone, r.symbol, r.timeframe, YearMonth.parse(r.fromMonth), to, wave(r.symbol)), 1, emptyList())
-    }
-
     private fun lab(start: String, markets: List<ResearchSeries> = FOUR_HOURS, wave: (String) -> Double = { 0.0 }) = Lab(tmp.newFolder(), at(start), markets, archive(wave)).also { it.researcher.acceptTerms(true); it.researcher.switch(true) }
-
-    /** A finished mission without the long tests. */
-    private fun Lab.finish(m: ResearchMission, rules: Int, state: MissionState = MissionState.COMPLETE) = phone.missions.save(m.copy(state = state, message = if (state == MissionState.FAILED) "The bars cannot be read." else "",
-        candidates = List(minOf(rules, m.budget.maxCandidates)) { i -> MissionCandidate(i + 1, "test", QxAiDraft("d", m.question!!.symbol, m.question!!.timeframe, "m", "a", Idea(listOf(IdeaBank.causes[0])).recipe()), state = CandidateState.TESTED,
-            planId = "${m.id}-$i", verdict = "REJECTED", checks = listOf(MissionCheck(RandomEntryTest.METHOD, "FAIL", 0.5, ""))) }, log = m.log + MissionLogEntry(MissionStep.TEST, "", atMs = clock)))
 
     @Test fun schoolPreferenceSurvivesRestartAndRunsBothDirectionsThroughTheMission() {
         val lab = lab("2026-12-05T23:00:00", listOf(ResearchSeries("BTCUSDT", Timeframe.H4)))
-        import(lab.phone, "BTCUSDT", Timeframe.H4, YearMonth.of(2020, 12), YearMonth.of(2026, 12), 0.0)
+        importMade(lab.phone, "BTCUSDT", Timeframe.H4, YearMonth.of(2020, 12), YearMonth.of(2026, 12), 0.0)
         lab.researcher.setSchool("Price Action")
         val reopened = lab.open()
         assertEquals("Price Action", reopened.researcher.state.school)
@@ -226,33 +193,5 @@ class ResearcherTest {
     companion object {
         private const val DAY = 86_400_000L
         private val FOUR_HOURS = ResearchSeries.ALL.filter { it.timeframe == Timeframe.H4 }
-
-        /** Made prices in the form of the archive. With a [wave] they go around their mean, each time in another length, by this part of the price. */
-        private fun import(phone: TestPhone, symbol: String, timeframe: Timeframe, from: YearMonth, to: YearMonth, wave: Double): ImportResult {
-            val step = timeframe.minutes * 60_000L
-            val start = from.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-            val end = to.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-            // The same bar has the same price in every download.
-            val first = YearMonth.of(2020, 12).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-            val random = Random(symbol.hashCode().toLong())
-            val mean = ln(1_000.0)
-            var price = mean
-            var turn = 0.0
-            val text = StringBuilder("timestamp,open,high,low,close,volume,turnover,taker_buy_volume\n")
-            for (time in first until end step step) {
-                val open = price
-                var high = price
-                var low = price
-                repeat(4) {
-                    turn += 2 * PI / 4 / 60 * (0.4 + 1.2 * random.nextDouble())
-                    price += 0.004 * random.nextGaussian() + if (wave > 0) 0.05 * (mean + wave * sin(turn) - price) else 0.0
-                    high = maxOf(high, price); low = minOf(low, price)
-                }
-                val volume = 100 + 50 * random.nextDouble()
-                if (time >= start) text.append("$time,${exp(open)},${exp(high)},${exp(low)},${exp(price)},$volume,${volume * exp(price)},${volume * (0.4 + 0.2 * random.nextDouble())}\n")
-            }
-            return CsvDatasetImporter(phone.catalog).import(text.toString().byteInputStream(), CsvImportRequest(instrument = symbol, assetClass = AssetClass.CRYPTO, venue = "BINANCE", source = "test", licence = DatasetLicence.PUBLIC_TERMS,
-                timeframe = timeframe, volumeSemantics = DatasetVolumeSemantics.EXCHANGE, isSynthetic = false, instrumentType = InstrumentType.SPOT))
-        }
     }
 }

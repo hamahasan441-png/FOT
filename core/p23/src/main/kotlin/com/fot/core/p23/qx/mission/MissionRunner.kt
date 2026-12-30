@@ -233,8 +233,7 @@ class MissionRunner(
         if (store.all() == null) return Created.Refused("An earlier mission cannot be read. It may reserve data, so no new mission starts.")
         val goal = ResearchGoal(question.text.take(ResearchGoal.MAX_TEXT), question.symbol, listOf(ResearchGoal.plain(question.symbol)), question.timeframe, null, question.topics)
         // The question already froze its candidates. Do not silently run an extra DNA search on transfers.
-        val fixed = question.kind == QuestionKind.SCHOOL || question.kind == QuestionKind.ELSEWHERE
-        val limits = budget.copy(aiProposals = 0, aiCapUsd = "", searchTrials = if (fixed) 0 else budget.searchTrials)
+        val limits = budget.copy(aiProposals = 0, aiCapUsd = "", searchTrials = if (question.fixed) 0 else budget.searchTrials)
         val mission = ResearchMission(java.util.UUID.randomUUID().toString(), nowMs(), goal, limits, datasetId = datasetId, question = question)
         return runCatching { store.save(mission); Created.Saved(mission) }.getOrElse { Created.Refused(it.message ?: "The mission could not be saved.") }
     }
@@ -414,7 +413,7 @@ class MissionRunner(
         private fun goal(): Result {
             val g = m.goal
             if (g.symbols.isEmpty() && m.datasetId.isEmpty()) throw Halt(MissionState.NEEDS_ANSWER, "The instruction names no instrument that FOT knows. Choose a dataset for this mission.")
-            m.question?.let { q -> return Result("FOT chose this question by itself. ${q.why}", listOf("Kind of question: ${q.kind.label}") + q.rules.map { "${it.name}: ${it.recipe.hypothesis}" }) }
+            m.question?.let { q -> return Result("${if (m.ofCampaign) "A hypothesis of your campaign." else "FOT chose this question by itself."} ${q.why}", listOf("Kind of question: ${q.kind.label}") + q.rules.map { "${it.name}: ${it.recipe.hypothesis}" }) }
             return Result("Research ${g.topics.joinToString { it.label.lowercase() }}" + (if (g.market.isEmpty()) "" else " of ${g.market}") + ".", listOfNotNull(
                 g.timeframe?.let { "Timeframe: ${it.label}" } ?: "The instruction names no timeframe.",
                 if (g.fromMs != null && g.toMs != null) "History: ${KnowledgePack.day(g.fromMs)} to ${KnowledgePack.day(g.toMs)}, chosen by the owner" else g.days?.let { "History: $it days" } ?: "The instruction names no length of history, so all of it is used.",
@@ -604,7 +603,7 @@ class MissionRunner(
                 return Result("Testing ${batch.size} predeclared directional rules. Short sales are simulated only.",
                     batch.map { it.draft.recipe.summary() } + (rules - eligible.toSet()).map { "${it.name} needs ${it.recipe.reads - fields}." })
             }
-            if (m.question!!.kind == QuestionKind.ELSEWHERE) {
+            if (m.question!!.asItIs) {
                 for (r in rules) add(r.name, draft(r.recipe), fromPlan = r.fromPlan)
                 return Result("No study is needed. The rule is tested here exactly as it is.")
             }
@@ -920,11 +919,11 @@ class MissionRunner(
         private fun candidates(): Result {
             if (m.tournament) return Result("${m.candidates.size} nominations from the overall ranking.", m.candidates.map { "${it.number}. ${it.origin}" })
             val facts = ArrayList<String>()
-            if (MissionTopic.TREND in m.goal.topics) {
+            if (!m.ofCampaign && MissionTopic.TREND in m.goal.topics) {
                 add("Known rule", plain(QxRecipeFamily.EMA_CROSS, 50, "A price that starts to rise faster than its longer average keeps rising for a while.", "The average reacts late, and the move is over when the rule buys."))
                 add("Known rule", plain(QxRecipeFamily.EMA_RSI_CONFIRM, 55, "A rise that is confirmed by the strength of recent bars lasts longer than one that is not.", "The confirmation only delays the entry and says nothing new."))
             }
-            if (MissionTopic.REVERSION in m.goal.topics)
+            if (!m.ofCampaign && MissionTopic.REVERSION in m.goal.topics)
                 add("Known rule", plain(QxRecipeFamily.RSI_REVERSION, 30, "After a fast fall more sellers are done than usual, and the price returns part of the way.", "A fast fall goes on as often as it returns."))
             val tests = EarlierResearch(plans, experiments, store).tests()
             if (tests == null) facts += "Earlier tests cannot be read, so nothing was taken from them."
@@ -1127,7 +1126,7 @@ class MissionRunner(
         }.sortedBy { if (it.critique?.cause == FailureCause.COSTS) 0 else 1 }
 
         private fun evolve(room: Int): DnaResult? {
-            if (m.tournament || !searching || room <= 0 || m.question?.kind == QuestionKind.ELSEWHERE) return null
+            if (m.tournament || !searching || room <= 0 || m.question?.kind == QuestionKind.ELSEWHERE || m.ofCampaign) return null
             val spentTrials = m.searches.filter { it.round == 1 }.sumOf { it.trials }
             val remaining = m.budget.refinementTrials(spentTrials)
             if (remaining == 0 || usedUp) return null
@@ -1152,8 +1151,8 @@ class MissionRunner(
 
         private fun refine(): Result {
             var evolved: DnaResult? = null
-            // On another market only the rule as it is tells something.
-            if (!m.tournament && m.question?.kind != QuestionKind.ELSEWHERE && m.candidates.none { it.refines != null }) {
+            // On another market only the rule as it is tells something, and a campaign writes its next try down as a hypothesis.
+            if (!m.tournament && m.question?.kind != QuestionKind.ELSEWHERE && !m.ofCampaign && m.candidates.none { it.refines != null }) {
                 // Only an entry that beats random entries is worth a second try. Changing the others would fit noise.
                 for (c in retrySeeds().filter { it.critique?.cause == FailureCause.COSTS }) {
                     if (tested + waiting().count { it.refines != null } >= m.budget.maxCandidates) break
