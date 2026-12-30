@@ -968,3 +968,12 @@ The new QX device check requires airplane mode and a synthetic XAUUSD M5 file.
 Three Android processes exercise proposal and owner start, a durable pause,
 resume with the same choices, and evidence retrieval in Sorani after another
 restart. Android results must come from the workflow, independently of JVM tests.
+
+## 2026-12-30 • Pixel 6 accessibility hierarchy
+
+[The profile run at cfaf92f5](https://github.com/hamahasan441-png/FOT/actions/runs/52707881047/job/163122627073)
+found the FOT activity and both navigation buttons but no demo action or chart.
+Repeat the lookup with a refreshed accessibility cache on API 34+ and consider
+the single visible scrolling viewport of the FOT shell when Compose omits its
+content tag. The only allowed first-market action is still the explicit demo.
+Diagnostic output consists of test tags and geometry on the isolated emulator.
