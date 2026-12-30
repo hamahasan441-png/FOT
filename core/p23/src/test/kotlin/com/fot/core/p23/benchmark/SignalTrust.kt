@@ -1,6 +1,7 @@
 package com.fot.core.p23.benchmark
 
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.p23.quant.factor.eligibleOpen
 import com.fot.core.model.Direction
 import com.fot.core.p23.omega.engine.EngineInput
 import com.fot.core.p23.omega.engine.EngineRuntime
@@ -78,9 +79,10 @@ internal object SignalTrust {
             val (w, r) = WorldModel.read(EngineInput.at(s, bars[t].openTimeEpochMs + barMs + s.publicationLagMs), runtime)
             val idea = w.idea ?: continue
             val target = idea.target ?: continue
-            if (w.verdict != Verdict.BUY && w.verdict != Verdict.SELL || (busy[idea.side] ?: 0) > w.closedMs) continue
-            val record = SignalRecord("", s.symbol, s.timeframe.label, s.feedId, false, w.rules, idea.side, w.closedMs, idea.entry, idea.stop, target, emptyList(), 0)
-            val end = SignalLedger.end(record, bars.subList(t + 1, minOf(bars.size, t + 1 + SignalLedger.MAX_BARS)), barMs) ?: continue
+            if (w.verdict != Verdict.BUY && w.verdict != Verdict.SELL || (busy[idea.side] ?: 0) > w.closedMs + s.publicationLagMs) continue
+            val record = SignalRecord("", s.symbol, s.timeframe.label, s.feedId, false, w.rules, idea.side, w.closedMs, idea.entry, idea.stop, target, emptyList(), 0, publicationLagMs = s.publicationLagMs)
+            val open = s.eligibleOpen(t)
+            val end = SignalLedger.end(record, bars.subList(open, minOf(bars.size, open + SignalLedger.MAX_BARS)), barMs) ?: continue
             busy[idea.side] = end.endedMs!!
             out += Case(s.symbol, w.closedMs, end.endedMs!!, end.result!!, end.result!! - costPct / 100 / abs(1 - idea.stop / idea.entry), facts(s, t, w, r, target))
         }

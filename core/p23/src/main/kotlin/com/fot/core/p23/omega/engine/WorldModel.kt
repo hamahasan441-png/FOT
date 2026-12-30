@@ -24,6 +24,7 @@ data class WorldState(
     val cross: List<CrossMarket>,
     /** The rules that made it, with the engines that could not speak. */
     val rules: String = WorldModel.VERSION,
+    val publicationLagMs: Long = 0L,
 ) {
     companion object { const val WHAT_IT_IS = "A reading by fixed rules, not a forecast. How such readings ended is counted below." }
 }
@@ -95,7 +96,7 @@ object WorldModel {
         val state = WorldState(x.series.symbol, x.series.timeframe.label, x.series.feedId, x.series.isSynthetic, now, x.asOfMs, verdict, reasons, used,
             used?.let { "A close ${if (it.side == Direction.LONG) "below" else "above"} ${priceText(it.stop)}." } ?: "The next finished bar can change it.",
             voices, graph.conflicts.map { (a, b) -> "${a.family.label} points up, ${b.family.label.lowercase()} down." }, unknown,
-            Certainty.CONFIRMED, first.of(ProbabilityEngine)?.takeIf { !it.abstains }, cross, rules(muted))
+            Certainty.CONFIRMED, first.of(ProbabilityEngine)?.takeIf { !it.abstains }, cross, rules(muted), x.series.publicationLagMs)
         runtime.bus.send(OmegaEvent.World(x.asOfMs, state))
         return state to Readings(x.asOfMs, results, first.nanos + planning?.nanos.orEmpty())
     }

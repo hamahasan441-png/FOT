@@ -27,7 +27,11 @@ data class SignalRecord(
     val end: SignalEnd? = null, val endedMs: Long? = null,
     /** The result in units of the risk, from the open of the next bar, without costs. */
     val result: Double? = null,
-)
+    /** Earlier books used immediate publication. The bar close remains the event identity. */
+    val publicationLagMs: Long = 0L,
+) {
+    val knownMs: Long get() = Math.addExact(closedMs, publicationLagMs)
+}
 
 @Serializable data class SignalBook(val signals: List<SignalRecord> = emptyList())
 
@@ -64,15 +68,17 @@ class SignalLedger(file: File?, private val nowMs: () -> Long = System::currentT
         val idea = w.idea ?: return Offer.None
         val target = idea.target ?: return Offer.None
         if (w.certainty != Certainty.CONFIRMED || w.verdict !in setOf(Verdict.BUY, Verdict.SELL)) return Offer.None
-        if (w.closedMs > w.asOfMs || idea.triggerMs > w.asOfMs || barMs <= 0) return Offer.None
+        if (w.publicationLagMs < 0 || w.closedMs > Long.MAX_VALUE - w.publicationLagMs) return Offer.None
+        val published = w.closedMs + w.publicationLagMs
+        if (published > w.asOfMs || idea.triggerMs > w.asOfMs || barMs <= 0) return Offer.None
         // Preserve the installed live IDs, but never let a demo occupy a live signal's key.
         val id = QuantMath.stableId(if (w.synthetic) "demo-sig" else "sig", w.feedId, w.symbol, w.timeframe, w.closedMs, idea.side, w.rules)
         book.signals.firstOrNull { it.id == id }?.let { return Offer.Known(it) }
         // While one runs, the next bar with the same side is the same signal.
         book.signals.lastOrNull { it.end == null && it.symbol == w.symbol && it.timeframe == w.timeframe && it.feedId == w.feedId &&
             it.synthetic == w.synthetic && it.rules == w.rules && it.side == idea.side && it.closedMs < w.closedMs }?.let { return Offer.Known(it) }
-        val fresh = !w.synthetic && now - w.closedMs in 0 until barMs
-        val record = SignalRecord(id, w.symbol, w.timeframe, w.feedId, w.synthetic, w.rules, idea.side, w.closedMs, idea.entry, idea.stop, target, w.reasons.take(5), now, if (fresh) now else null)
+        val fresh = !w.synthetic && now - published in 0 until barMs
+        val record = SignalRecord(id, w.symbol, w.timeframe, w.feedId, w.synthetic, w.rules, idea.side, w.closedMs, idea.entry, idea.stop, target, w.reasons.take(5), now, if (fresh) now else null, publicationLagMs = w.publicationLagMs)
         val saved = keep(book.signals + record)
         // Without the record a restart would send the alert again, so there is none.
         return Offer.New(if (saved) record else record.copy(alertedMs = null), fresh && saved)
@@ -83,9 +89,9 @@ class SignalLedger(file: File?, private val nowMs: () -> Long = System::currentT
         var done = 0
         val next = book.signals.map { s ->
             if (s.end != null || s.symbol != symbol || s.timeframe != timeframe || s.feedId != feedId) return@map s
-            val from = closed.binarySearchBy(s.closedMs) { it.openTimeEpochMs }.let { if (it < 0) -it - 1 else it }
+            val from = closed.binarySearchBy(s.knownMs) { it.openTimeEpochMs }.let { if (it < 0) -it - 1 else it }
             // The bars before the signal must be there, else the first ones after it may be missing.
-            if (from == 0 && closed.isNotEmpty() && closed.first().openTimeEpochMs > s.closedMs) { done++; return@map s.copy(end = SignalEnd.LOST, endedMs = nowMs()) }
+            if (from == 0 && closed.isNotEmpty() && closed.first().openTimeEpochMs > s.knownMs) { done++; return@map s.copy(end = SignalEnd.LOST, endedMs = nowMs()) }
             val r = end(s, closed.subList(from, closed.size), barMs) ?: return@map s
             done++; r
         }
@@ -114,10 +120,11 @@ class SignalLedger(file: File?, private val nowMs: () -> Long = System::currentT
         /** The record with its end, or null while it runs. The entry is the open of the bar after the signal. */
         fun end(s: SignalRecord, after: List<Candle>, barMs: Long): SignalRecord? {
             val first = after.firstOrNull() ?: return null
+            require(first.openTimeEpochMs >= s.knownMs) { "A fill cannot precede publication." }
             val long = s.side == Direction.LONG
             val entry = first.open
             val risk = if (long) entry - s.stop else s.stop - entry
-            fun over(end: SignalEnd, at: Candle, price: Double) = s.copy(end = end, endedMs = at.openTimeEpochMs + barMs, result = if (risk > 0) (if (long) price - entry else entry - price) / risk else -1.0)
+            fun over(end: SignalEnd, at: Candle, price: Double) = s.copy(end = end, endedMs = at.openTimeEpochMs + barMs + s.publicationLagMs, result = if (risk > 0) (if (long) price - entry else entry - price) / risk else -1.0)
             if (risk <= 0) return over(SignalEnd.STOP, first, entry)
             for ((n, b) in after.withIndex()) {
                 if (if (long) b.open <= s.stop else b.open >= s.stop) return over(SignalEnd.STOP, b, b.open)

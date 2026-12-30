@@ -74,63 +74,63 @@ internal fun LabLevelReplay(controller: AutonomousController, m: ResearchMission
             val view = playback
             if (view == null || view.count == 0) {
                 LevelNote(unavailable.ifBlank { if (view == null) "Reading verified evidence…" else "No events in this window." })
-                return@key
-            }
-            var indexOfFrame by rememberSaveable { mutableIntStateOf(0) }
-            var playing by remember { mutableStateOf(false) }
-            var speed by rememberSaveable { mutableIntStateOf(1) }
-            var displayed by remember { mutableIntStateOf(-1) }
-            val position = indexOfFrame.coerceIn(0, view.count - 1)
-            val frame = view[position]
-            LifecycleResumeEffect(Unit) { onPauseOrDispose { playing = false } }
-            LaunchedEffect(position) {
-                unavailable = ""
-                try {
-                    val chart = controller.marketPart(m, frame.lastClosedOpen)
-                    val pane = terminal.state.activePaneIndex
-                    terminal.editor(pane).state.objects.map { it.id }.forEach { terminal.deleteDrawing(pane, it) }
-                    terminal.publishDataset(chart, open = terminal.datasetFor() == null)
-                    frame.drawings.forEach { terminal.addDrawing(pane, it) }
-                    terminal.bringIntoView(frame.lastClosedOpen - 55 * terminal.barMs(), frame.lastClosedOpen)
-                    displayed = position
-                } catch (cancel: CancellationException) { throw cancel }
-                catch (e: Exception) {
-                    playing = false
-                    unavailable = e.message?.take(160) ?: "Market data unavailable."
+            } else {
+                var indexOfFrame by rememberSaveable { mutableIntStateOf(0) }
+                var playing by remember { mutableStateOf(false) }
+                var speed by rememberSaveable { mutableIntStateOf(1) }
+                var displayed by remember { mutableIntStateOf(-1) }
+                val position = indexOfFrame.coerceIn(0, view.count - 1)
+                val frame = view[position]
+                LifecycleResumeEffect(Unit) { onPauseOrDispose { playing = false } }
+                LaunchedEffect(position) {
+                    unavailable = ""
+                    try {
+                        val chart = controller.marketPart(m, frame.lastClosedOpen)
+                        val pane = terminal.state.activePaneIndex
+                        terminal.editor(pane).state.objects.map { it.id }.forEach { terminal.deleteDrawing(pane, it) }
+                        terminal.publishDataset(chart, open = terminal.datasetFor() == null)
+                        frame.drawings.forEach { terminal.addDrawing(pane, it) }
+                        terminal.bringIntoView(frame.lastClosedOpen - 55 * terminal.barMs(), frame.lastClosedOpen)
+                        displayed = position
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (e: Exception) {
+                        playing = false
+                        unavailable = e.message?.take(160) ?: "Market data unavailable."
+                    }
                 }
-            }
-            LaunchedEffect(playing, speed, displayed, position) {
-                if (!playing || displayed != position) return@LaunchedEffect
-                if (position == view.count - 1) { playing = false; return@LaunchedEffect }
-                delay(1_200L / speed)
-                indexOfFrame++
-            }
-            if (displayed == position && unavailable.isEmpty()) {
-                CompositionLocalProvider(LocalLiveResearch provides null) {
-                    ResearchChart(terminal, Modifier.fillMaxWidth().weight(1.2f).testTag("level_replay_chart"))
+                LaunchedEffect(playing, speed, displayed, position) {
+                    if (!playing || displayed != position) return@LaunchedEffect
+                    if (position == view.count - 1) { playing = false; return@LaunchedEffect }
+                    delay(1_200L / speed)
+                    indexOfFrame++
                 }
-            } else Column(Modifier.weight(1.2f)) { LevelNote(unavailable.ifEmpty { "Reading closed bars…" }) }
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(t.space.space1)) {
-                FotMeter((position + 1f) / view.count)
-                QuantActionRow {
-                    FotButton("Previous", { playing = false; indexOfFrame-- }, enabled = position > 0, size = FotButtonSize.COMPACT,
-                        variant = FotButtonVariant.SECONDARY, testTag = "level_previous")
-                    FotButton(if (playing) "Pause" else "Play", {
-                        if (position == view.count - 1) indexOfFrame = 0
-                        playing = !playing
-                    }, size = FotButtonSize.COMPACT, enabled = unavailable.isEmpty(), testTag = "level_play")
-                    FotButton("Next", { playing = false; indexOfFrame++ }, enabled = position < view.count - 1, size = FotButtonSize.COMPACT,
-                        variant = FotButtonVariant.SECONDARY, testTag = "level_next")
-                    FotButton("$speed×", { speed = if (speed >= 4) 1 else 2 * speed }, variant = FotButtonVariant.GHOST,
-                        size = FotButtonSize.COMPACT, testTag = "level_speed")
+                if (displayed == position && unavailable.isEmpty()) {
+                    CompositionLocalProvider(LocalLiveResearch provides null) {
+                        ResearchChart(terminal, Modifier.fillMaxWidth().weight(1.2f).testTag("level_replay_chart"))
+                    }
+                } else Column(Modifier.weight(1.2f)) { LevelNote(unavailable.ifEmpty { "Reading closed bars…" }) }
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(t.space.space1)) {
+                    FotMeter((position + 1f) / view.count)
+                    QuantActionRow {
+                        FotButton("Previous", { playing = false; indexOfFrame-- }, enabled = position > 0, size = FotButtonSize.COMPACT,
+                            variant = FotButtonVariant.SECONDARY, testTag = "level_previous")
+                        FotButton(if (playing) "Pause" else "Play", {
+                            if (position == view.count - 1) indexOfFrame = 0
+                            playing = !playing
+                        }, size = FotButtonSize.COMPACT, enabled = unavailable.isEmpty(), testTag = "level_play")
+                        FotButton("Next", { playing = false; indexOfFrame++ }, enabled = position < view.count - 1, size = FotButtonSize.COMPACT,
+                            variant = FotButtonVariant.SECONDARY, testTag = "level_next")
+                        FotButton("$speed×", { speed = if (speed >= 4) 1 else 2 * speed }, variant = FotButtonVariant.GHOST,
+                            size = FotButtonSize.COMPACT, testTag = "level_speed")
+                    }
+                    FotText("${position + 1} / ${view.count} · ${frame.kind} · ${Instant.ofEpochMilli(frame.marketMs)}",
+                        style = t.type.label, modifier = Modifier.testTag("level_replay_time"))
+                    LevelNote(frame.text)
+                    val equity = view.equity(position)
+                    LevelNote("Net ${amount(equity.last())} R · ${frame.id}")
+                    RiskCurve(equity)
                 }
-                FotText("${position + 1} / ${view.count} · ${frame.kind} · ${Instant.ofEpochMilli(frame.marketMs)}",
-                    style = t.type.label, modifier = Modifier.testTag("level_replay_time"))
-                LevelNote(frame.text)
-                val equity = view.equity(position)
-                LevelNote("Net ${amount(equity.last())} R · ${frame.id}")
-                RiskCurve(equity)
             }
         }
     }

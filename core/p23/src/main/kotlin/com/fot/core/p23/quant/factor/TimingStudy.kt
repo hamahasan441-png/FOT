@@ -12,6 +12,15 @@ import java.util.Random
 import kotlin.math.abs
 import kotlin.math.sqrt
 
+/** Earliest observed bar open at or after publication. A gap may consume the lag. */
+internal fun MarketSeries.eligibleOpen(t: Int): Int {
+    require(publicationLagMs >= 0)
+    val next = t + 1
+    val known = Math.addExact(Math.addExact(candles[t].openTimeEpochMs, timeframe.minutes * 60_000L), publicationLagMs)
+    if (next == candles.size || candles[next].openTimeEpochMs >= known) return next
+    return candles.binarySearchBy(known, fromIndex = next) { it.openTimeEpochMs }.let { if (it >= 0) it else -it - 1 }
+}
+
 /** One fifth of the later part, ordered by the score. [mean] is the mean later move in average ranges, [percent] the same in percent. */
 data class TimingGroup(val samples: Int, val mean: Double, val percent: Double)
 
@@ -50,7 +59,7 @@ class TimingResult(val expression: FactorExpression, r: ScoreResult) : ScoreResu
 /**
  * Asks whether the score of a formula goes with the next move of one instrument. The score is the distance
  * of the value from its mean of [SCORE_BARS] bars in standard deviations, as a rule uses it. The move runs from the
- * next open to the open [HORIZON] bars later, measured in average ranges. The samples do not overlap, and no costs
+ * first eligible open after publication to the open [HORIZON] bars later, measured in average ranges. The samples do not overlap, and no costs
  * are deducted.
  */
 class TimingStudy private constructor(private val series: MarketSeries, private val panel: FactorPanel, private val at: IntArray, private val move: DoubleArray, private val percent: DoubleArray, private val range: DoubleArray, private val cut: Int) {
@@ -204,12 +213,29 @@ class TimingStudy private constructor(private val series: MarketSeries, private 
         fun of(series: MarketSeries, tradedVolume: Boolean): TimingStudy? {
             val c = series.candles
             val range = IndicatorRegistry.compute("atr", IndicatorInput(c, mapOf("period" to 14.0)))!!.output("atr")!!
-            val at = (MAX_LOOKBACK + SCORE_BARS until c.size - HORIZON - 1 step HORIZON).filter { t -> (range[t] ?: 0.0) > 0 && c[t + 1].open > 0 }.toIntArray()
-            val cut = (at.size * FIRST_SHARE).toInt()
-            if (at.size - cut < MIN_SAMPLES * 2) return null
-            val percent = DoubleArray(at.size) { s -> (c[at[s] + 1 + HORIZON].open / c[at[s] + 1].open - 1) * 100 }
-            val move = DoubleArray(at.size) { s -> (c[at[s] + 1 + HORIZON].open - c[at[s] + 1].open) / range[at[s]]!! }
-            // The last sample of the earlier part ends before the later part starts, because samples do not overlap.
+            val signals = ArrayList<Int>()
+            val entries = ArrayList<Int>()
+            var nextOpen = 0
+            for (t in MAX_LOOKBACK + SCORE_BARS until c.size - HORIZON - 1 step HORIZON) {
+                val entry = series.eligibleOpen(t)
+                if (entry >= c.size - HORIZON) break
+                if (entry < nextOpen || (range[t] ?: 0.0) <= 0 || c[entry].open <= 0) continue
+                signals += t
+                entries += entry
+                nextOpen = entry + HORIZON
+            }
+            var cut = (signals.size * FIRST_SHARE).toInt()
+            if (signals.size - cut < MIN_SAMPLES * 2) return null
+            // No label from the earlier side may require an open later than the first test decision.
+            val start = c[signals[cut]].openTimeEpochMs + series.timeframe.minutes * 60_000L + series.publicationLagMs
+            while (cut > 0 && c[entries[cut - 1] + HORIZON].openTimeEpochMs > start) {
+                signals.removeAt(--cut)
+                entries.removeAt(cut)
+            }
+            if (cut < MIN_SAMPLES) return null
+            val at = signals.toIntArray()
+            val percent = DoubleArray(at.size) { s -> (c[entries[s] + HORIZON].open / c[entries[s]].open - 1) * 100 }
+            val move = DoubleArray(at.size) { s -> (c[entries[s] + HORIZON].open - c[entries[s]].open) / range[at[s]]!! }
             return TimingStudy(series, FactorPanel.of(series.symbol, c, tradedVolume), at, move, percent, DoubleArray(at.size) { s -> range[at[s]]!! / c[at[s]].close }, cut)
         }
     }

@@ -1,6 +1,7 @@
 package com.fot.core.p23.omega.exam
 
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.p23.quant.factor.eligibleOpen
 import com.fot.core.model.Direction
 import com.fot.core.p23.omega.engine.SignalEnd
 import com.fot.core.p23.omega.engine.SignalLedger
@@ -48,7 +49,7 @@ internal class SignalExam(private val series: MarketSeries, private val costPct:
     fun offer(w: WorldState, t: Int) {
         val idea = w.idea ?: return
         val target = idea.target ?: return
-        if (w.verdict != Verdict.BUY && w.verdict != Verdict.SELL || (busyUntil[idea.side] ?: 0) > w.closedMs) return
+        if (w.verdict != Verdict.BUY && w.verdict != Verdict.SELL || (busyUntil[idea.side] ?: 0) > w.closedMs + series.publicationLagMs) return
         val close = bars[t].close
         val (end, r) = follow(idea.side, t, idea.stop / close, target / close) ?: return
         busyUntil[idea.side] = end.endedMs!!
@@ -61,8 +62,9 @@ internal class SignalExam(private val series: MarketSeries, private val costPct:
     /** A trade from the bar after [t]. Its stop and target are shares of the close of [t]. Null when the bars end before it does. */
     private fun follow(side: Direction, t: Int, stop: Double, target: Double): Pair<SignalRecord, Double>? {
         val close = bars[t].close
-        val after = bars.subList(t + 1, minOf(bars.size, t + 1 + SignalLedger.MAX_BARS))
-        val record = SignalRecord("", series.symbol, series.timeframe.label, series.feedId, series.isSynthetic, WorldModel.VERSION, side, bars[t].openTimeEpochMs + barMs, close, stop * close, target * close, emptyList(), 0L)
+        val open = series.eligibleOpen(t)
+        val after = bars.subList(open, minOf(bars.size, open + SignalLedger.MAX_BARS))
+        val record = SignalRecord("", series.symbol, series.timeframe.label, series.feedId, series.isSynthetic, WorldModel.VERSION, side, bars[t].openTimeEpochMs + barMs, close, stop * close, target * close, emptyList(), 0L, publicationLagMs = series.publicationLagMs)
         val end = SignalLedger.end(record, after, barMs) ?: return null
         return end to end.result!!
     }
@@ -76,7 +78,7 @@ internal class SignalExam(private val series: MarketSeries, private val costPct:
         val costs = trades.sumOf { it.cost } / n
         val random = Random(SEED)
         // The last bars cannot hold a whole trade, so no random one starts there.
-        val from = at.filter { it + 1 + SignalLedger.MAX_BARS < bars.size }
+        val from = at.filter { series.eligibleOpen(it) + SignalLedger.MAX_BARS < bars.size }
         if (n < SignalScore.MIN || from.size < SignalScore.MIN) return base.copy(mean = mean, meanAfterCosts = mean - costs)
         var all = 0.0
         var better = 0

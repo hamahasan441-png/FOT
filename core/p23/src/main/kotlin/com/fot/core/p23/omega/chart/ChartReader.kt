@@ -218,7 +218,7 @@ class ChartReader(
 
         /** What was known of [all] at [ms]: a replay shows neither later signals nor how earlier ones will end. */
         fun asOf(all: List<SignalRecord>, ms: Long): List<SignalRecord> =
-            all.filter { it.closedMs <= ms }.map { if ((it.endedMs ?: Long.MIN_VALUE) > ms) it.copy(end = null, endedMs = null, result = null) else it }
+            all.filter { it.knownMs <= ms }.map { if ((it.endedMs ?: Long.MIN_VALUE) > ms) it.copy(end = null, endedMs = null, result = null) else it }
 
         /** One thread that ends when nothing was asked for a while. It gives way to the thread that draws. */
         fun oneThread(): Executor = ThreadPoolExecutor(0, 1, 20, TimeUnit.SECONDS, LinkedBlockingQueue()) { job -> Thread(job, "fot-reader").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }

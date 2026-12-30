@@ -8,6 +8,9 @@ import com.fot.core.p23.omega.chart.ChartReading
 import com.fot.core.p23.omega.chart.ReadingRequest
 import com.fot.core.p23.omega.chart.ReadingWords
 import com.fot.core.p23.omega.engine.*
+import com.fot.core.p23.omega.exam.SignalExam
+import com.fot.core.p23.quant.factor.TimingStudy
+import com.fot.core.p23.quant.factor.eligibleOpen
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -43,6 +46,44 @@ class SignalIntegrityTest {
         assertEquals(3, restart.all().map { it.id }.distinct().size)
         assertFalse((SignalLedger(null).offer(world, step, at + step) as SignalLedger.Offer.New).alert)
         assertEquals(SignalLedger.Offer.None, ledger.offer(world.copy(asOfMs = at - 1), step))
+    }
+
+    @Test fun delayedPublicationUsesTheSameLaterOpenInTheSignalBookAndTheExam() {
+        val file = File(folder.root, "late.json")
+        val past = bars.dropLast(1) + bars.last().copy(open = 100.0, high = 101.0, low = 99.0, close = 100.0)
+        val early = past.last().copy(openTimeEpochMs = at, high = 106.0)
+        val later = past.last().copy(openTimeEpochMs = at + step, low = 97.0)
+        val delayed = series.copy(candles = past + early + later, publicationLagMs = 1L)
+        val state = world.copy(publicationLagMs = 1)
+        val ledger = SignalLedger(file) { at + 1 }
+        assertEquals(SignalLedger.Offer.None, ledger.offer(state, step))
+        val known = state.copy(asOfMs = at + 1)
+        val record = (ledger.offer(known, step) as SignalLedger.Offer.New).record
+        assertEquals(at + 1, record.knownMs)
+        assertEquals(0, ledger.settle(series.symbol, series.timeframe.label, series.feedId, past + early, step))
+        val reopened = SignalLedger(file) { at + 2 * step + 1 }
+        assertEquals(1, reopened.settle(series.symbol, series.timeframe.label, series.feedId, delayed.candles, step))
+        val closed = reopened.all().single()
+        assertEquals(SignalEnd.STOP, closed.end)
+        assertEquals(at + 2 * step + 1, closed.endedMs!!)
+        val exam = SignalExam(delayed, 0.0)
+        exam.offer(known, past.lastIndex)
+        assertEquals(1, exam.score(emptyList()).reachedStop)
+        assertEquals(past.size, delayed.copy(candles = past + later).eligibleOpen(past.lastIndex))
+    }
+
+    @Test fun timingStudyWaitsForPublicationAndPurgesTheLabelAtTheSplit() {
+        val data = MadeMarkets.series(MadeMarkets.walk(8_000, seed = 92)).copy(publicationLagMs = 1L)
+        val study = requireNotNull(TimingStudy.of(data, false))
+        val t = study.bar(0)
+        val open = data.eligibleOpen(t)
+        assertEquals(t + 2, open)
+        assertEquals(t + 1, data.copy(publicationLagMs = 0).eligibleOpen(t))
+        val after = data.candles[open + TimingStudy.HORIZON].open
+        assertEquals((after / data.candles[open].open - 1) * 100, study.percent(0), 0.0)
+        val end = data.eligibleOpen(study.bar(study.firstEnd - 1)) + TimingStudy.HORIZON
+        val later = study.bar(study.firstEnd)
+        assertTrue(data.candles[end].openTimeEpochMs <= data.candles[later].openTimeEpochMs + step + 1)
     }
 
     @Test fun scannerCannotSettleOrPublishWhenAskedForReplayOrDemo() {

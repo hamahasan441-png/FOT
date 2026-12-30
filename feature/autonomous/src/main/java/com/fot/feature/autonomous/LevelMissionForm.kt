@@ -133,11 +133,11 @@ internal fun LevelEditor(
         style = tokens.type.caption, color = tokens.colors.textSecondary)
     val schedule = if (range == null) null else request?.calendar?.takeIf { it.problem(range) == null }?.schedule(range)
     val overlap = schedule?.reserve?.let { LevelRequest.exposureNote(s?.market ?: "XAUUSD", it) }
+    val probe = LevelRequest(prices = editor.prices, exploratory = editor.exploratory)
     var feedIssue by remember(s?.id, editor.prices, editor.exploratory) { mutableStateOf<String?>("Checking feed metadata…") }
     LaunchedEffect(s?.id, editor.prices, editor.exploratory) {
         feedIssue = withContext(Dispatchers.IO) {
             val d = s?.let { controller.datasetCatalog?.get(it.id) }
-            val probe = LevelRequest(prices = editor.prices, exploratory = editor.exploratory)
             when {
                 d == null -> say("Import XAUUSD spot M5 under Research data. No download has started.",
                     "داتای ⁦XAUUSD spot M5⁩ لە بەشی داتا هاوردە بکە. هیچ داگرتنێک دەستی پێ نەکردووە.")
@@ -176,10 +176,24 @@ internal fun LevelEditor(
         }
     }
     if (editor.calendar) {
-        Inputs("Development · mo", editor.months, { editor.months = it }, "Initial fit · mo", editor.fit, { editor.fit = it }, "months")
-        Inputs("Step · mo", editor.step, { editor.step = it }, "Reserve · mo", editor.reserve, { editor.reserve = it }, "period")
-        if (schedule != null) Text("${schedule.folds.size} outer × ${schedule.folds.first().checks.size} inner checks · Reserve ${schedule.reserve.dates}",
-            style = tokens.type.caption, color = tokens.colors.textSecondary, modifier = Modifier.testTag("level_schedule"))
+        Inputs(say("Development · mo", "گەشەپێدان · مانگ"), editor.months, { editor.months = it },
+            say("Initial fit · mo", "فێربوون · مانگ"), editor.fit, { editor.fit = it }, "months")
+        Inputs(say("Step · mo", "هەنگاو · مانگ"), editor.step, { editor.step = it },
+            say("Reserve · mo", "پارێزراو · مانگ"), editor.reserve, { editor.reserve = it }, "period")
+        if (schedule != null) {
+            val windows = schedule.folds.size
+            val checks = schedule.folds.first().checks.size
+            Text(say("$windows outer × $checks inner checks · Reserve ${schedule.reserve.dates}",
+                "$windows پەنجەرەی دەرەوە × $checks پشکنینی ناوەوە · پارێزراو ⁦${schedule.reserve.dates}⁩"),
+                style = tokens.type.caption, color = tokens.colors.textSecondary, modifier = Modifier.testTag("level_schedule"))
+            val count = minOf(s?.bars ?: 0L, (schedule.development.until - schedule.development.from) / LevelRequest.BAR)
+            val runs = schedule.folds.sumOf { it.checks.size + 1 }
+            // One timestamp and OHLC doubles. This lower-level estimate excludes JVM objects, volume and the tick archive.
+            val mib = (count * 40 + 1_048_575L) / 1_048_576L
+            if (count > 0) Text(say("Up to $count development bars · $runs replay batches. Time and OHLC alone up to $mib MiB. Allow extra space for evidence and quotes.",
+                "تا $count مۆم بۆ گەشەپێدان و $runs کۆمەڵەی دووبارەبینینەوە. کات و نرخەکان بە تەنها تا ⁦$mib MiB⁩. تیک و بەڵگە شوێنی زیاتریان دەوێت."),
+                style = tokens.type.caption, color = tokens.colors.textSecondary, modifier = Modifier.testTag("level_resources"))
+        }
         QuantActionRow {
             FotFilterChip(say("Exploratory only", "تەنها پشکنینی سەرەتایی"), editor.exploratory, {
                 editor.exploratory = !editor.exploratory
@@ -197,17 +211,17 @@ internal fun LevelEditor(
         style = tokens.type.body, color = tokens.colors.warning)
     Text(say("Fixed risk · stop 1 ATR · target 1.5 R · 12 bars or 20:55 UTC", "مەترسی جێگیر · ⁦1 ATR⁩ · ئامانج ⁦1.5 R⁩ · ١٢ مۆم یان ⁦20:55 UTC⁩"),
         style = tokens.type.caption, color = tokens.colors.textSecondary)
-    Inputs("Cash risk", editor.cash, { editor.cash = it }, "Tick size", editor.tick, { editor.tick = it }, "risk")
+    Inputs(say("Cash risk", "بڕی مەترسی بە پارە"), editor.cash, { editor.cash = it }, say("Tick size", "قەبارەی تیک"), editor.tick, { editor.tick = it }, "risk")
     if (editor.prices == LevelPrices.QUOTES)
-        FotTextField(editor.delay, { editor.delay = plainDigits(it).take(6) }, "Latency · ms", testTag = "level_latency")
+        FotTextField(editor.delay, { editor.delay = plainDigits(it).take(6) }, say("Latency · ms", "دواخستن · ملیچرکە"), testTag = "level_latency")
     else FotTextField(editor.spread, { editor.spread = plainDigits(it).take(14) }, say("Assumed spread · ticks", "سپرێدی خەمڵێنراو · تیک"), testTag = "level_spread")
-    Inputs("Slippage %", editor.slip, { editor.slip = it }, "Fee / unit / side", editor.commission, { editor.commission = it }, "cost")
-    Inputs("Fixed fee / side", editor.fixed, { editor.fixed = it }, "Fee % / side", editor.percent, { editor.percent = it }, "fee")
-    FotTextField(editor.financing, { editor.financing = plainDigits(it).take(14) }, "Financing / unit / bar", testTag = "level_financing")
+    Inputs(say("Slippage %", "لادانی نرخ ٪"), editor.slip, { editor.slip = it }, say("Fee / unit / side", "کرێی یەکە بۆ هەر لا"), editor.commission, { editor.commission = it }, "cost")
+    Inputs(say("Fixed fee / side", "کرێی جێگیری هەر لا"), editor.fixed, { editor.fixed = it }, say("Fee % / side", "کرێی هەر لا ٪"), editor.percent, { editor.percent = it }, "fee")
+    FotTextField(editor.financing, { editor.financing = plainDigits(it).take(14) }, say("Financing / unit / bar", "تێچووی دارایی بۆ یەکە و مۆم"), testTag = "level_financing")
     val error = when {
         feedIssue != null -> feedIssue
         request == null -> say("Complete the numeric cost and execution fields.", "خانە ژمارەییەکانی خەرجی و جێبەجێکردن پڕ بکەوە.")
-        range == null -> "Choose complete UTC dates."
+        range == null -> say("Choose complete UTC dates.", "بەروارەکان بە کاتی ⁦UTC⁩ دیاری بکە.")
         request.problem(budget, range) != null -> request.problem(budget, range)
         overlap != null && !request.exploratory -> "Wait for a complete new reserve or choose exploratory only."
         schedule != null && budget.searchTrials < 2 * (schedule.folds.size + if (request.exploratory) 0 else 1) -> "Increase the trial budget for these windows."

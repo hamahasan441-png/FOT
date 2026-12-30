@@ -57,6 +57,32 @@ class EconomicCalendarTest {
         assertTrue(known.all { it.source == "fixture" && it.zone == "America/New_York" })
     }
 
+    @Test fun repeatedAutumnWallTimeMeansTwoDifferentUtcInstants() {
+        val early = first.replace("03-08T08:30-05:00", "11-03T01:30-04:00")
+        val late = early.replace("cpi,CPI", "jobs,EMPLOYMENT").replace("-04:00", "-05:00")
+        import(early, late)
+        val calendar = open().snapshot()!!
+        assertEquals("cpi", calendar.near(time("2024-11-03T05:30:00Z")).single().id)
+        assertEquals("jobs", calendar.near(time("2024-11-03T06:30:00Z")).single().id)
+        assertTrue(calendar.near(time("2024-11-03T05:46:00Z")).isEmpty())
+    }
+
+    @Test fun twoImportsOfOneRevisionAppendOnlyOnce() {
+        val original = import(first).edition
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val attempts = List(2) { pool.submit<Int> { gate.await(); import(changed).added } }
+            gate.countDown()
+            assertEquals(listOf(0, 1), attempts.map { it.get(10, java.util.concurrent.TimeUnit.SECONDS) }.sorted())
+            assertEquals(2, open().snapshot()!!.edition.rows)
+            assertEquals(original, open().snapshot(original.digest)!!.edition)
+        } finally {
+            gate.countDown()
+            pool.shutdownNow()
+        }
+    }
+
     @Test fun rejectPartialOversizedCorruptAndInvalidOffsetsAtomically() {
         val current = import(first).edition
         val old = file.readBytes()
