@@ -23,6 +23,7 @@ class QxFrozenPlanStore(
     private val otherLimit: (String) -> Long? = { Long.MAX_VALUE },
     /** All datasets that hold bars of this one, with itself. What one reserves, all reserve. */
     private val sameBars: (String) -> Set<String> = ::setOf,
+    private val coverageEnd: (String) -> Long? = { null },
 ) {
     private val idPattern = Regex("^[a-f0-9]{64}$")
     private fun store(id: String) = P23JsonStore(File(directory, "$id.json"), QxFrozenPlan.serializer())
@@ -33,8 +34,15 @@ class QxFrozenPlanStore(
     /** Earliest cutoff in this installation's immutable QX plans, scoped to the catalog ID.
      * Missing or recovered history must not silently expand the development window.
      */
-    fun developmentLimit(datasetId: String): Long? {
-        val same = sameBars(datasetId) + datasetId
+    fun developmentLimit(datasetId: String): Long? = developmentLimitFrom(datasetId, Long.MIN_VALUE)
+
+    /** For readers that enforce a lower bound before decoding prices, including warm-up.
+     * An old archive cannot reserve dates after its last close. A chart or an unbounded
+     * request still uses the earliest cutoff across the entire history. */
+    fun developmentLimitFrom(datasetId: String, fromMs: Long): Long? {
+        val same = (sameBars(datasetId) + datasetId).filterTo(mutableSetOf()) { id ->
+            id == datasetId || fromMs == Long.MIN_VALUE || (coverageEnd(id) ?: Long.MAX_VALUE) > fromMs
+        }
         val other = same.minOf { otherLimit(it) ?: return null }
         return ownLimit(same)?.let { minOf(it, other) }
     }
@@ -65,7 +73,7 @@ class QxFrozenPlanStore(
     }
 
     internal fun permits(request: QxResearchRequest): Boolean {
-        val limit = developmentLimit(request.selection.datasetId) ?: return false
+        val limit = developmentLimitFrom(request.selection.datasetId, request.selection.fromMs ?: Long.MIN_VALUE) ?: return false
         return request.reservedFromMs <= limit
     }
 
@@ -96,7 +104,7 @@ class QxFrozenPlanStore(
             is StoreLoadResult.Empty -> return QxPlanResult.Blocked("Frozen plan not found.")
         }
         if (record.specHash != id) return QxPlanResult.Blocked("Plan identity mismatch.")
-        val limit = developmentLimit(record.request.selection.datasetId)
+        val limit = developmentLimitFrom(record.request.selection.datasetId, record.request.selection.fromMs ?: Long.MIN_VALUE)
             ?: return QxPlanResult.Blocked("Cannot verify reserved history.")
         if (record.request.reservedFromMs > limit)
             return QxPlanResult.Blocked("An earlier reserved boundary now protects this dataset.")

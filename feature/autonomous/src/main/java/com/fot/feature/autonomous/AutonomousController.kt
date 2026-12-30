@@ -978,7 +978,7 @@ class AutonomousController(
         val catalog = datasetCatalog
         val plans = qxPlanStore
         if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.LevelModels(File(dir, "level-models"), catalog, ::qxDevelopmentLimit,
-            com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, levelModelTests, errorBudget, nowMs)
+            com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, levelModelTests, errorBudget, plans::developmentLimitFrom, nowMs)
     }
     val models: LevelModelVersions by lazy { LevelModelVersions(this, levelModels) }
 
@@ -1345,7 +1345,8 @@ class AutonomousController(
     // QX uses the existing experiment, memory, strategy version and catalog stores.
     private val qxBridge by lazy { com.fot.core.p23.qx.QxResearchBridge(datasetResolver()) }
     private val qxPlanStore by lazy {
-        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge, missionStore::developmentLimit, { datasetCatalog?.researchScope(it) ?: setOf(it) }) else null
+        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge, missionStore::developmentLimit,
+            { datasetCatalog?.researchScope(it) ?: setOf(it) }, { datasetCatalog?.coverageEnd(it) }) else null
     }
     private val qxTrials by lazy {
         if (persist) com.fot.core.autonomous.stats.TrialRegistry(File(dir, "qx-trials/registry.jsonl")) else null
@@ -1741,6 +1742,9 @@ class AutonomousController(
         (qxDiscoveryLoop?.run(id, token) ?: com.fot.core.p23.qx.QxBatchResult.Blocked("Persistent discovery storage unavailable.")).also { refreshChartDatasets() }
 
     /** Not locked by a running test: the chart asks this too. */
+    internal fun labDevelopmentLimit(datasetId: String, fromMs: Long): Long? =
+        if (persist) qxPlanStore?.developmentLimitFrom(datasetId, fromMs) else Long.MAX_VALUE
+
     fun qxDevelopmentLimit(datasetId: String): Long? =
         if (persist) qxPlanStore?.developmentLimit(datasetId) else Long.MAX_VALUE
 

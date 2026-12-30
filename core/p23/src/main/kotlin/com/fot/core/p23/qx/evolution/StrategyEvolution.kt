@@ -167,18 +167,20 @@ class StrategyEvolution(
         if ("" in others) return no("It is not known any more which other market the rule compares, because its dataset is gone.")
         if (others.size > 1) return no("This version compares ${others[0]} and the approved one ${others[1]}, so no bars can test both.")
         val beside = others.firstOrNull()
-        val data = NewBars(catalog, plans::developmentLimit).after(draft.symbol, draft.timeframe, from, WARM_UP, ForwardVerdict.WINDOWS, MarketDataNeed.fields(v.definition.requiredMarketData + rival?.definition?.requiredMarketData.orEmpty()), beside)
+        val data = NewBars(catalog, plans::developmentLimit).after(draft.symbol, draft.timeframe, from, WARM_UP, ForwardVerdict.WINDOWS, MarketDataNeed.fields(v.definition.requiredMarketData + rival?.definition?.requiredMarketData.orEmpty()), beside, plans::developmentLimitFrom)
             ?: return no("There are no new bars of ${draft.symbol} ${draft.timeframe.label}${beside?.let { " with $it beside it" }.orEmpty()} after ${MarketDataService.formatUtc(from)}. Import a newer history of this market. Bars that a plan or a mission keeps for its last test are not used.")
         val s = data.series
         val first = data.first
         val end = s.candles.lastIndex
+        val need = StatPolicy.DEFAULT.minTrades
+        if (s.candles.size - maxOf(first, WARM_UP) < ForwardVerdict.WINDOWS)
+            return no("Not enough new bars after indicator warm-up. A test needs $need trades on new bars.")
         val work = SeriesWorkspace(s)
         fun request(p: QxFrozenPlan, version: StrategyVersionRecord) = BacktestLabRequest(version.definition, s, costs = p.request.costs, warmUpBars = WARM_UP, generatedAtEpochMs = v.createdAtEpochMs,
             positionManagement = management(version), workspace = work, startIndex = first, endIndex = end)
         val candidate = request(plan, v)
         val own = MatchedReturns.returns(candidate, first, end, ForwardVerdict.WINDOWS) ?: return no("The new bars could not be tested.")
         // Only the number of trades is told here. A result that was seen would have to count as a look.
-        val need = StatPolicy.DEFAULT.minTrades
         val mine = before.filter { it.versionId == versionId }.takeLastWhile { it.outcome != ForwardOutcome.BETTER }
         val fresh = own.trades.size - (mine.lastOrNull()?.takeIf { it.fromMs >= from }?.trades ?: 0)
         if (fresh < need) return no("The rule made $fresh trades on ${end - first + 1} new bars" + (if (mine.isEmpty()) "" else " since its last test") + ". A test needs $need.")

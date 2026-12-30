@@ -291,7 +291,7 @@ class MissionRunner(
         private val data get() = m.data!!
         private var loaded: MarketSeries? = null
         private val levels by lazy {
-            LevelResearch(store, catalog, quotes, calendar, memory, { m }, ::save, ::seenUntil, plans::developmentLimit, nowMs,
+            LevelResearch(store, catalog, quotes, calendar, memory, { m }, ::save, ::seenUntil, { plans.developmentLimitFrom(it, checkNotNull(m.mandate).form.fromMs) }, nowMs,
                 guard = {
                     pausePoint()
                     if (usedUp) throw Halt(MissionState.FAILED, if (overTime) "Approved time exhausted." else "Approved storage exhausted.")
@@ -486,7 +486,7 @@ class MissionRunner(
         private fun reserve(): Result {
             val d = manifest()
             val bar = data.timeframe.minutes * 60_000L
-            val others = plans.developmentLimit(d.datasetId) ?: throw Halt(MissionState.FAILED, "The saved plans cannot be read, so it is not known which data they reserve.")
+            val others = plans.developmentLimitFrom(d.datasetId, data.fromMs) ?: throw Halt(MissionState.FAILED, "The saved plans cannot be read, so it is not known which data they reserve.")
             val percentage = m.budget.holdoutPercent
             if (percentage !in 10..50) throw Halt(MissionState.FAILED, "Invalid final test percentage.")
             val span = data.lastMs - data.fromMs

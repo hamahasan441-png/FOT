@@ -31,7 +31,7 @@ import java.time.Instant
 
 internal suspend fun AutonomousController.marketPart(m: ResearchMission, through: Long) =
     withContext(Dispatchers.IO) {
-        MissionMarket.read(checkNotNull(datasetCatalog), quoteArchive, m, through, ::qxDevelopmentLimit) { ensureActive() }
+        MissionMarket.read(checkNotNull(datasetCatalog), quoteArchive, m, through, { labDevelopmentLimit(it, checkNotNull(m.data).fromMs) }) { ensureActive() }
     }
 
 /** One read at a time, always using the latest available closed-bar boundary. No subscription,

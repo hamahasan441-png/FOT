@@ -381,7 +381,10 @@ data class LiveFeedSettings(
 
 /** `live_feed.json`. An unreadable file leaves live data off. */
 class LiveFeedStore(file: File?) {
-    private val store = file?.let { P23JsonStore(it, LiveFeedSettings.serializer()) }
+    // Older callers supply the containing directory. Never replace it with a settings file.
+    private val store = file?.let {
+        P23JsonStore(if (it.isDirectory) File(it, FILE_NAME) else it, LiveFeedSettings.serializer())
+    }
 
     fun load(): LiveFeedSettings {
         val loaded = (store?.load() as? StoreLoadResult.Loaded)?.value ?: return LiveFeedSettings()

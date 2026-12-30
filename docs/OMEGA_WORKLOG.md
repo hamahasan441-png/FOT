@@ -869,3 +869,27 @@ and the return from the inline Compose key was replaced with an explicit branch.
 The lag-aware timing, signal book and exam checks passed 25/25 in the standalone JVM suite.
 Calendar checks including the repeated autumn hour and concurrent imports passed 5/5.
 The complete build and device limitations are tracked in the owner report.
+
+## 2026-12-30 • Protect the actual reserved interval and retain forward tests
+
+At `cbcbad4d` debug and benchmark assembly succeeded on CI, as did the release dependency
+check. The local debug APK passed signature, CRC and alignment checks. The focused run
+discovered and passed 41 tests and regenerated the eight synthetic windows. The two
+exports agreed on forecasts, controls, fills, equity and aggregate statistics.
+
+[Full CI](https://github.com/hamahasan441-png/FOT/actions/runs/52655879025) found
+five regressions outside that selection. RuleVersionsUiTest timed out waiting for the
+same forward test that failed in StrategyEvolutionTest and ResearcherTest. The shared
+cutoff also blocked the next disjoint StrategyTournamentTest range. The superseded
+local suite was stopped after reproducing the UI timeout (exit 143). Keep the earliest
+cutoff for all open-ended requests. For bounded reads, an earlier archive cannot own
+a time after its last candle closes. Exclude its dates even from forward warm-up and
+keep the current file, any overlapping archive and any unknown end protected. Exercise
+both sides of the last close in MissionExposureTest. JForexBridgeSourceTest passed a
+directory where the settings writer took a file. Keep the directory and use its named
+child. The test now checks the write, the directory, and reopening through both paths.
+
+Recheck the five named tests, preservation, the full module suite, the verified synthetic
+fixture, assembly, dependency audit and lint. Keep the physical-device and real-market
+checks separate. The short commit for this change and its final results belong to the
+verification record accompanying the debug APK.

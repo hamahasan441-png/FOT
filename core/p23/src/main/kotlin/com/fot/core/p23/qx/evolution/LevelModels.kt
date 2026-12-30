@@ -128,6 +128,7 @@ sealed interface LevelAnswer {
  */
 class LevelModels(directory: File, private val catalog: DatasetCatalog, private val developmentLimit: (String) -> Long?, private val seenUntil: (symbol: String, datasetId: String) -> Long?,
     private val memory: ResearchMemoryStore, private val tests: SealedRecords<LevelModelTest> = levelModelTests(directory), private val budget: ErrorLedger = ErrorLedger(tests::all),
+    private val boundedLimit: ((String, Long) -> Long?)? = null,
     private val nowMs: () -> Long = System::currentTimeMillis) {
     private val versions = SealedRecords(File(directory, "versions"), LevelModelVersion.serializer())
     private val choices = SealedRecords(File(directory, "choices"), LevelModelChoice.serializer())
@@ -187,7 +188,7 @@ class LevelModels(directory: File, private val catalog: DatasetCatalog, private 
         fun known(x: LevelModelVersion) = maxOf(x.knownToMs, state.tests.lastOrNull { it.modelId == x.id && it.outcome == ForwardOutcome.BETTER }?.let { it.toMs + x.timeframe.minutes * 60_000L } ?: 0L)
         val from = maxOf(known(v), rival?.let(::known) ?: 0L)
         val features = features(v) ?: return no(OTHER_VERSION)
-        val data = NewBars(catalog, developmentLimit).after(v.symbol, v.timeframe, from, WARM_UP, 1, features.flatMapTo(HashSet()) { it.reads })
+        val data = NewBars(catalog, developmentLimit).after(v.symbol, v.timeframe, from, WARM_UP, 1, features.flatMapTo(HashSet()) { it.reads }, boundedLimit = boundedLimit)
             ?: return no("There are no new bars of ${v.symbol} ${v.timeframe.label} after ${MarketDataService.formatUtc(from)}. Import a newer history of this market.")
         val models = listOf(v.model to features, v.average to emptyList()) + listOfNotNull(rival?.let { it.model to features })
         val (own, average) = models.map { (p, f) -> LevelModel.of(p, f) ?: return no(OTHER_VERSION) }.let { it[0] to it[1] }

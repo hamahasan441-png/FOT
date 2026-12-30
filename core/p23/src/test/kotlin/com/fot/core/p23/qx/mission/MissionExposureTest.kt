@@ -95,6 +95,26 @@ class MissionExposureTest {
         assertThrows(IllegalStateException::class.java) { p.missions.save(open(mission())) }
     }
 
+    @Test fun anExtendedFileReleasesOnlyDatesAfterTheLastReservedClose() {
+        val p = TestPhone(temp.newFolder())
+        val original = p.import(1000, 0.001, 12L)
+        val extended = p.import(2000, 0.001, 12L)
+        val earlier = data.copy(datasetId = original, fingerprint = p.catalog.get(original)!!.fingerprint)
+        p.missions.save(mission(earlier))
+        val plans = p.open().plans
+        assertEquals(split, plans.developmentLimit(extended))
+        assertEquals(split, plans.developmentLimitFrom(extended, end - 1))
+        assertEquals(end, p.catalog.coverageEnd(original))
+        assertEquals(Long.MAX_VALUE, plans.developmentLimitFrom(extended, end))
+        val bars = com.fot.core.p23.qx.evolution.NewBars(p.catalog, plans::developmentLimit)
+        val fresh = bars.after("XAUUSD", Timeframe.M5, end, 200, 30, emptySet(), boundedLimit = plans::developmentLimitFrom)!!
+        assertEquals(0, fresh.first)
+        assertEquals(end, fresh.series.candles.first().openTimeEpochMs)
+        assertEquals(1000, fresh.series.candles.size)
+        assertNull(bars.after("XAUUSD", Timeframe.M5, split, 200, 30, emptySet(), boundedLimit = plans::developmentLimitFrom))
+        assertEquals(split, plans.developmentLimit(extended))
+    }
+
     @Test fun missingOrCorruptHistoryBlocksFreshResearchEvenWithOlderCopies() {
         for (remove in listOf(true, false)) {
             val phone = TestPhone(temp.newFolder())

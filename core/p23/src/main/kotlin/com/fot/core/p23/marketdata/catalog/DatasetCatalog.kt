@@ -146,6 +146,14 @@ class FileDatasetCatalog(
         return list().filter { m -> parts(m).any { it in own } }.mapTo(HashSet(own + datasetId)) { it.datasetId }
     }
 
+    /** Exclusive end of a complete candle archive. Unknown coverage cannot release a reservation. */
+    fun coverageEnd(datasetId: String): Long? {
+        val manifest = get(datasetId) ?: return null
+        val step = (manifest.resolution.timeframe?.minutes ?: return null) * 60_000L
+        val last = manifest.timeRangeUtc.lastEventMs
+        return if (step > 0 && last in 0..(Long.MAX_VALUE - step)) last + step else null
+    }
+
     /** Reservations are broader than price identity. Imports with matching content or the same
      * underlying instrument share a cutoff across resolutions, venues and filenames. They never share fills. */
     fun researchScope(datasetId: String): Set<String> {
