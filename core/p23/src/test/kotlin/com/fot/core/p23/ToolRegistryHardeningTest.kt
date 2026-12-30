@@ -37,6 +37,25 @@ class ToolRegistryHardeningTest {
         ToolExecutionContext(perms, nowMs = now, cancellation = cancellation, enforceAgentAllowlist = false)
 
     @Test
+    fun workersStartOnlyForAdmittedWorkAndCloseWithTheRegistry() {
+        val registry = AgentToolRegistry(listOf(descriptor("Read", 2_000)))
+        val call = AgentToolCall("Read", "tester")
+        val run = ToolExecutor { _, _ -> mapOf("status" to "OK") }
+        try {
+            assertEquals(0, registry.metrics().pooledThreads)
+            val denied = registry.invoke(call, customContext().copy(permissions = emptySet()), run)
+            assertEquals("PERMISSION_DENIED", (denied as ToolResult.Failure).code)
+            assertEquals(0, registry.metrics().pooledThreads)
+            assertTrue(registry.invoke(call, customContext(), run) is ToolResult.Success)
+            assertEquals(1, registry.metrics().pooledThreads)
+        } finally {
+            registry.close()
+        }
+        assertEquals(0, registry.metrics().pooledThreads)
+        assertEquals(0, registry.metrics().active)
+    }
+
+    @Test
     fun limitsApplyToEscapedOutputAndNegativeRequestsAreRejectedBeforeDispatch() {
         val d = descriptor("Bounded", 2000).let { it.copy(resourceLimits = it.resourceLimits.copy(maxOutputBytes = 12)) }
         val registry = AgentToolRegistry(listOf(d))

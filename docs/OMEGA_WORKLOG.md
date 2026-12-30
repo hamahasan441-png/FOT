@@ -920,3 +920,16 @@ isolates around interpolated dates and memory sizes in LevelMissionForm. Keep th
 display order with a single Kotlin helper which adds a paired, escaped isolate at
 runtime. Use the same function for preset tickers and units. MissionFormTest checks
 the exact strings including both code points. No lint baseline or suppression changed.
+
+## 2026-12-30 • Creation and expiry of tool workers
+
+An inspection of the original executor during the all-module JVM run counted 975
+threads for each of the names fot-tool-1 through fot-tool-4. This was an accumulation
+across many test registries in one process. It is not a measurement of one phone.
+Every registry had prestarted four workers that stayed alive even when unused.
+Start workers on admitted work only and let the existing 30-second keepalive expire
+idle core threads. The bounded queue, concurrency, refusal on saturation, cancellation
+and per-call deadline remain in force. The four registry test classes passed 26/26
+in a standalone JVM run. A separate lifecycle check created 1,000 unused registries
+with zero workers. One call each to 16 of them produced 16 workers, dropping to zero
+after idle expiry. One fresh call created one worker and close left zero.

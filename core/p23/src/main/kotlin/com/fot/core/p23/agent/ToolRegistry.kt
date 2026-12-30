@@ -436,14 +436,12 @@ class AgentToolRegistry(
     private val retried = AtomicLong(0L)
     private val maxObservedDurationMs = AtomicLong(0L)
 
-    /**
-     * Tool bodies currently executing on a worker. Counted here rather than read from
-     * [ThreadPoolExecutor.getActiveCount], which also counts a pre-started worker whose thread has
-     * not yet run (its lock state starts at -1), so an idle registry could report active work.
-     */
+    /** Count executing bodies only. Pool bookkeeping can include workers still starting. */
     private val executing = AtomicInteger(0)
 
-    /** Bounded worker pool: a fixed thread count plus a bounded queue, never an unbounded cache. */
+    /** Browsing descriptors and rejecting calls need no worker. An unused registry must
+     * not keep native stacks alive after its controller goes away. Keep the concurrency
+     * and queue limits even when a timed-out executor ignores its cancellation. */
     private val pool = ThreadPoolExecutor(
         maxConcurrency,
         maxConcurrency,
@@ -454,7 +452,7 @@ class AgentToolRegistry(
             Thread(runnable, "fot-tool-${workerIds.getAndIncrement()}").apply { isDaemon = true }
         },
         ThreadPoolExecutor.AbortPolicy(),
-    ).apply { prestartAllCoreThreads() }
+    ).apply { allowCoreThreadTimeOut(true) }
 
     init {
         require(maxConcurrency > 0) { "Tool registry concurrency must be positive." }
