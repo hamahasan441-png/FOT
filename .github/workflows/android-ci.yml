@@ -161,6 +161,12 @@ jobs:
       - name: Verify pinned Master AI contracts and executed preservation tests
         run: python3 tools/omega/verify_preservation.py
 
+      - name: Reconcile the offline eight-window fixture with its exported ledgers
+        run: |
+          ./gradlew :core:p23:levelFixture --console=plain
+          python3 tools/omega/verify_level_fixture.py
+          python3 -I -B tools/omega/compare_references.py
+
       - name: JVM chart-layer micro-benchmark (report-only, JVM — NOT ACCEPTANCE)
         run: ./gradlew :core:p23:chartLayerBenchmark --console=plain
 

@@ -50,7 +50,11 @@ def check(root=ROOT, fixtures=FIXTURES):
             errors.append(f"Removed, not executed or failing method {name}.{missing}")
     for name, count in {
         "com.fot.core.p23.MasterAiPreservationTest": 4,
-        "com.fot.core.p23.qx.mission.levels.LevelMissionTest": 5,
+        "com.fot.core.p23.qx.mission.levels.LevelMissionTest": 8,
+        "com.fot.core.p23.qx.mission.MissionExposureTest": 6,
+        "com.fot.core.p23.marketdata.news.EconomicCalendarTest": 5,
+        "com.fot.core.p23.quant.factor.SparseEquationTest": 3,
+        "com.fot.core.p23.omega.SignalIntegrityTest": 6,
         "com.fot.core.p23.qx.mission.levels.LevelRulesTest": 5,
         "com.fot.core.p23.qx.mission.levels.LevelReplayTest": 4,
     }.items():
@@ -58,6 +62,13 @@ def check(root=ROOT, fixtures=FIXTURES):
             errors.append(f"{name} requires {count} or more successful checks")
     if "soraniLevelStudyNeedsAnOwnerAndKeepsTheSameIdAfterRestart" not in passed["com.fot.app.MasterAiChatTest"]:
         errors.append("The approved Sorani research path was not exercised")
+    for name, method in {
+        "com.fot.app.OmegaLabUiTest": "levelStudyKeepsTheOrdinaryChartAndReplaysOnlyVerifiedOuterRecords",
+        "com.fot.core.p23.marketdata.DatasetFileImporterTest": "compressedM1AndM5AgreeAndOrdersUseTheFirstEligibleTick",
+        "com.fot.core.p23.qx.mission.levels.LevelMissionTest": "pauseBetweenSelectionAndEvaluationResumesOnlyTheFrozenDecision",
+    }.items():
+        if method not in passed[name]:
+            errors.append(f"Missing integration result {name}.{method}")
     return errors
 
 
