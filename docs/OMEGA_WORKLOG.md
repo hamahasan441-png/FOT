@@ -933,3 +933,12 @@ and per-call deadline remain in force. The four registry test classes passed 26/
 in a standalone JVM run. A separate lifecycle check created 1,000 unused registries
 with zero workers. One call each to 16 of them produced 16 workers, dropping to zero
 after idle expiry. One fresh call created one worker and close left zero.
+
+## 2026-12-30 • Pixel 6 boot diagnostics
+
+[Both managed-device jobs](https://github.com/hamahasan441-png/FOT/actions/runs/52665968719)
+passed the KVM check. They failed before instrumentation while saving the initial
+snapshot. Keep the existing Gradle-managed target for local use. The hosted jobs now
+start fresh, isolated API 35 AOSP Pixel 6 emulators without snapshots, use the same
+benchmark variant via connectedCheck, and verify the requested journey names in
+the resulting instrumentation XML. The emulator report remains informational.

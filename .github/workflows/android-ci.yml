@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       run_device_smoke:
-        description: "Run Gradle Managed Device Macrobenchmark + Baseline Profile smoke (EMULATOR — NOT ACCEPTANCE)"
+        description: "Run Pixel 6 API 35 Macrobenchmark + Baseline Profile smoke (EMULATOR — NOT ACCEPTANCE)"
         required: false
         default: false
         type: boolean
@@ -231,18 +231,56 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
-      - name: Enable hardware acceleration for the runner user
+      - name: Assemble the benchmark targets
         run: |
+          export ANDROID_USER_HOME="$RUNNER_TEMP/benchmark-android"
+          mkdir -p "$ANDROID_USER_HOME"
+          ./gradlew -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" --max-workers=1 :app:assembleBenchmark :benchmark:assembleBenchmark --console=plain
+          ./gradlew --stop
+      - name: Run Pixel 6 API 35 instrumentation on a fresh emulator
+        shell: bash
+        env:
+          RULE: ${{ matrix.rule }}
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME"
+          image="system-images;android-35;default;x86_64"
+          export PATH="$sdk/platform-tools:$PATH"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/benchmark-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "$image"
+          echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --name fot_pixel6 --device pixel_6 --package "$image"
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          test -r /dev/kvm && test -w /dev/kvm
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "platforms;android-36" "build-tools;36.0.0"
-          "$ANDROID_HOME/emulator/emulator" -accel-check
-      - name: Run Pixel 6 API 35 instrumentation
-        run: |
-          ./gradlew -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" --max-workers=1 \
-            :benchmark:pixel6Api35BenchmarkAndroidTest \
-            -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \
-            -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=${{ matrix.rule }} --console=plain
+          "$sdk/emulator/emulator" -accel-check
+          # Hosted runners need no reusable snapshot. Start AOSP directly as in qx-device.
+          "$sdk/emulator/emulator" -avd fot_pixel6 -no-snapshot -no-boot-anim -no-window -no-audio -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'tail -40 "$RUNNER_TEMP/emulator.log"; adb emu kill || true' EXIT
+          sleep 3
+          kill -0 "$emulator_pid"
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -qx 1; do sleep 2; done'
+          adb shell getprop ro.build.fingerprint
+          ./gradlew --max-workers=1 :benchmark:connectedCheck -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules="$RULE" --console=plain
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import xml.etree.ElementTree as ET
+          expected = {"generate"} if os.environ["RULE"] == "BaselineProfile" else {
+              "coldStart", "warmStart", "terminalPanZoom100Gestures", "workspaceSwitch", "backtestLabRunToResult"
+          }
+          passed = {
+              test.get("name", "").split("[")[0]
+              for path in Path("benchmark/build/outputs/androidTest-results").rglob("TEST-*.xml")
+              for test in ET.parse(path).iter("testcase")
+              if all(test.find(tag) is None for tag in ("failure", "error", "skipped"))
+          }
+          if expected - passed:
+              raise SystemExit(f"Missing successful instrumentation cases: {sorted(expected - passed)}")
+          print("Verified emulator journeys", sorted(passed))
+          PY
       - name: Summarize measured frames and startup (emulator only)
         if: always() && matrix.rule == 'Macrobenchmark'
         run: python3 tools/v5/perf_report.py --out-dir benchmark/build/reports/perf
@@ -254,5 +292,6 @@ jobs:
           path: |
             benchmark/build/reports/perf/
             benchmark/build/reports/androidTests/
-            benchmark/build/outputs/managed_device_android_test_additional_output/
+            benchmark/build/outputs/connected_android_test_additional_output/
+            ${{ runner.temp }}/emulator.log
             benchmark/build/outputs/androidTest-results/
