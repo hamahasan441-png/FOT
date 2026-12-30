@@ -42,12 +42,13 @@ private const val SHOWN = 40
 
 /** Dukascopy: live and past prices for the charts, through the SDK inside FOT or the Termux bridge, and the web platform of the bank. */
 @Composable
-internal fun DukascopySection(controller: AutonomousController) {
+internal fun DukascopySection(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
     val live = controller.live
     val settings = live.settings
     val gap = Arrangement.spacedBy(FotTheme.tokens.space.space3)
     var termux by remember { mutableStateOf(settings.bridge && !settings.inApp) }
     val context = LocalContext.current
+    var showImport by rememberSaveable { mutableStateOf(false) }
 
     FotPanelSection(
         style = FotPanelStyle.CARD, title = "Dukascopy live prices",
@@ -59,7 +60,13 @@ internal fun DukascopySection(controller: AutonomousController) {
                 QuantActionButton("Termux bridge", "bank_mode_termux", { it() }, if (termux) FotButtonVariant.PRIMARY else FotButtonVariant.SECONDARY) { termux = true }
             }
             if (termux) TermuxSetup(live) else InAppSetup(live)
-            if (settings.bridgeActive && settings.inApp != termux) Connected(controller)
+            if (settings.bridgeActive && settings.inApp != termux && (termux || live.inApp.phase is JForexInApp.Phase.LoggedIn)) {
+                Connected(controller)
+            }
+            QuantActionButton(if (showImport) "Hide file import" else "Import Dukascopy files", "bank_import", { it() }) {
+                showImport = !showImport
+            }
+            if (showImport) DatasetImportSection(controller, runAction, dukascopy = true)
             live.message?.let { FotNoticeStrip(text = it, tone = FotTone.INFO, modifier = Modifier.testTag("bridge_message")) }
         }
     }
@@ -102,6 +109,11 @@ private fun InAppSetup(live: LiveFeedController) {
         QuantActionButton("Download the SDK", "bank_download", { it() }, FotButtonVariant.PRIMARY) { app.download() }
         return
     }
+    if (phase is JForexInApp.Phase.Failed) {
+        FotText("Repair checks each SDK file, downloads missing or damaged files and rebuilds the Android code on next login.",
+            style = FotTheme.tokens.type.caption, color = FotTheme.tokens.colors.textMuted)
+        QuantActionButton("Repair SDK", "bank_repair", { it() }) { app.download() }
+    }
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     FotTextField(value = user, onValueChange = { user = it.take(64) }, label = "Login of the demo account", testTag = "bank_user")
@@ -141,15 +153,15 @@ private fun Connected(controller: AutonomousController) {
     var filter by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(live, settings.inApp) {
         if (live.bridgeStatus == null) live.checkBridge()
-        if (live.bankInstruments.isEmpty()) live.loadBankInstruments()
+        if (live.bankInstruments.isEmpty()) live.loadBankInstruments(start = true)
     }
     when (val s = live.bridgeStatus) {
-        is ProviderResult.Success -> FotKeyValueRow("Dukascopy", (if (s.value.connected) "Connected, " else "Waiting for the bank, ") + (if (s.value.demo) "demo account" else "live account"), modifier = Modifier.testTag("bridge_status"))
+        is ProviderResult.Success -> FotKeyValueRow("Last account check", (if (s.value.connected) "Connected, " else "Waiting for the bank, ") + (if (s.value.demo) "demo account" else "live account"), modifier = Modifier.testTag("bridge_status"))
         is ProviderResult.Failure -> FotNoticeStrip(text = s.message, tone = FotTone.WARNING, modifier = Modifier.testTag("bridge_status"))
         null -> if (live.checking) FotInlineLoading(label = "Asking Dukascopy")
     }
     QuantActionRow {
-        QuantActionButton("Check again", "bridge_check", { it() }) { live.checkBridge(); live.loadBankInstruments() }
+        QuantActionButton("Check again", "bridge_check", { it() }) { live.checkBridge(); live.loadBankInstruments(start = live.bankInstruments.isEmpty()) }
         if (!settings.inApp) {
             QuantActionButton("Switch off", "bridge_off", { it() }) { live.disconnectBridge(forget = false) }
             QuantActionButton("Forget the code", "bridge_forget", { it() }) { live.disconnectBridge(forget = true) }
@@ -188,8 +200,8 @@ private fun Connected(controller: AutonomousController) {
     KeepBarsForResearch(controller)
 }
 
-private val KEEP_FRAMES = listOf(Timeframe.M5, Timeframe.M15, Timeframe.H1, Timeframe.H4)
-private val KEEP_DAYS = listOf(30, 90, 365)
+private val KEEP_FRAMES = listOf(Timeframe.M1, Timeframe.M5, Timeframe.M15, Timeframe.M30, Timeframe.H1, Timeframe.H4)
+private val KEEP_DAYS = listOf(7, 30, 90, 365)
 
 /** Keeps past bars of a pair of the bank as a dataset, so that research missions, scans and backtests can use them. */
 @Composable
@@ -204,15 +216,24 @@ private fun KeepBarsForResearch(controller: AutonomousController) {
     FotText("Keep past bars for research", style = t.type.label)
     FotText("Research and backtests use saved bars. FOT asks the bank for them and saves them like an imported file.", style = t.type.caption, color = t.colors.textSecondary)
     QuantActionRow { mine.forEach { i -> FotFilterChip(i.symbol.removePrefix(JForexBridgeSource.PREFIX), i.id == chosen.id, { market = i.id.value }, testTag = "keep_market_${i.symbol.removePrefix(JForexBridgeSource.PREFIX)}") } }
-    QuantActionRow { KEEP_FRAMES.forEach { f -> FotFilterChip(f.label, f.label == frame, { frame = f.label }, testTag = "keep_frame_${f.name}") } }
-    QuantActionRow { KEEP_DAYS.forEach { d -> FotFilterChip("$d days", d == days, { days = d }, testTag = "keep_days_$d") } }
+    fun fits(f: Timeframe, d: Int) = d * 1440 / f.minutes <= BrokerHistory.MAX_BARS
+    val selected = KEEP_FRAMES.first { it.label == frame }
+    QuantActionRow {
+        KEEP_FRAMES.forEach { f ->
+            FotFilterChip(f.label, f == selected, {
+                frame = f.label
+                if (!fits(f, days)) days = KEEP_DAYS.last { fits(f, it) }
+            }, testTag = "keep_frame_${f.name}")
+        }
+    }
+    QuantActionRow { KEEP_DAYS.filter { fits(selected, it) }.forEach { d -> FotFilterChip("$d days", d == days, { days = d }, testTag = "keep_days_$d") } }
     val progress = controller.brokerHistoryProgress
     if (progress != null) {
         FotInlineLoading(label = "Downloading past bars: ${progress.bars} of about ${progress.expected} bars")
         QuantActionButton("Cancel", "keep_cancel", { it() }) { controller.cancelBrokerHistory() }
     } else {
         QuantActionButton("Keep ${chosen.symbol.removePrefix(JForexBridgeSource.PREFIX)} $frame of $days days", "keep_start", { it() }, FotButtonVariant.PRIMARY) {
-            controller.startBrokerHistory(chosen, Timeframe.entries.first { it.label == frame }, days)
+            controller.startBrokerHistory(chosen, selected, days)
         }
     }
     when (val last = controller.lastBrokerHistory) {

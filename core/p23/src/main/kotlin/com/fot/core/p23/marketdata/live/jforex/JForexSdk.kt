@@ -23,11 +23,12 @@ class JForexSdk(private val dir: File, private val transport: DownloadTransport,
     /** Downloads what is missing. [progress] gets the number of files that are there. Throws with a text for the owner. */
     fun install(progress: (done: Int, of: Int) -> Unit = { _, _ -> }) {
         dir.mkdirs()
-        var done = files.count { File(dir, it.name).isFile }
+        val verified = files.filter { matches(File(dir, it.name), it) }.toSet()
+        var done = verified.size
         progress(done, files.size)
         for (file in files) {
             val target = File(dir, file.name)
-            if (target.isFile) continue
+            if (file in verified) continue
             val part = File(dir, file.name + ".part")
             val digest = MessageDigest.getInstance("SHA-256")
             try {
@@ -76,6 +77,29 @@ class JForexSdk(private val dir: File, private val transport: DownloadTransport,
             require(Regex("[A-Za-z0-9._-]+\\.jar").matches(url.substringAfterLast('/'))) { "Not a file name: $url" }
             SdkFile(url, sum)
         }.toList()
+
+        /** A previous attempt can leave a corrupt cache even when every name is present. */
+        fun verify(jars: List<File>) {
+            require(jars.size == LOCKED.size) { "Incomplete Dukascopy SDK. Use Repair SDK." }
+            jars.zip(LOCKED).forEach { (jar, expected) ->
+                if (jar.name != expected.name || !matches(jar, expected))
+                    throw IOException("The cached file ${expected.name} is damaged. Use Repair SDK.")
+            }
+        }
+
+        private fun matches(file: File, expected: SdkFile): Boolean {
+            if (!file.isFile || file.length() !in 1..MAX_FILE_BYTES) return false
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return hex(digest.digest()) == expected.sha256
+        }
 
         private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
     }

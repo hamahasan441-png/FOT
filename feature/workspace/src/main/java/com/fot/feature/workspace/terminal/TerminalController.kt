@@ -67,6 +67,7 @@ import com.fot.core.p23.marketdata.live.LiveFeedStore
 import com.fot.core.p23.marketdata.live.LiveSeriesId
 import com.fot.core.p23.marketdata.live.LiveSeriesState
 import com.fot.core.p23.marketdata.live.LiveSources
+import com.fot.core.p23.marketdata.live.checkedBankState
 import com.fot.core.p23.omega.chart.ChartReading
 import com.fot.core.p23.omega.chart.ReadingContext
 import com.fot.core.p23.omega.chart.ReadingRequest
@@ -515,7 +516,7 @@ class TerminalController(
         val sizes = SnrzRoute.wanted()
         val series = when {
             dataset != null -> sizes.map { dataset.series.copy(timeframe = it, candles = dataset.at(it).candles, regimeByIndex = null) }
-            isLive(pane) -> sizes.mapNotNull { liveStates["${pane.instrumentId}|${it.label}"]?.snapshot?.toMarketSeries() }
+            isLive(pane) -> sizes.mapNotNull { liveStates["${pane.instrumentId}|${it.label}"]?.takeIf { s -> usableForReading(s) }?.snapshot?.toMarketSeries() }
             // Each size of the demo is a market of its own, so only the bars of the chart are read, and the larger ones are built from them.
             else -> listOf(snapshotFor(pane).toMarketSeries())
         }.filter { it.candles.isNotEmpty() }
@@ -569,14 +570,14 @@ class TerminalController(
         val shown = state.panes.filter { it.instrumentId != pane.instrumentId && it.timeframeLabel == pane.timeframeLabel }.mapNotNull { other ->
             datasetFor(other)?.series ?: snapshotFor(other).takeIf { it.candles.isNotEmpty() }?.toMarketSeries()
         }
-        val chosen = if (!isLive(pane)) emptyList() else compared.filter { it != pane.instrumentId }.mapNotNull { liveStates["$it|${pane.timeframeLabel}"]?.snapshot?.takeIf { s -> s.candles.isNotEmpty() }?.toMarketSeries() }
+        val chosen = if (!isLive(pane)) emptyList() else compared.filter { it != pane.instrumentId }.mapNotNull { liveStates["$it|${pane.timeframeLabel}"]?.takeIf { s -> usableForReading(s) }?.snapshot?.takeIf { s -> s.candles.isNotEmpty() }?.toMarketSeries() }
         return (shown + chosen).distinctBy { it.symbol to it.feedId }
     }
 
     /** True while the chart shows a live market as it is now, and not a past time. */
     internal fun readingIsLive() = state.replayAsOfMs == null && isLive(state.activePane())
 
-    private fun readable(pane: ChartPaneState) = pane.chartType != ChartType.RENKO && playerOn(pane) == null && researchRunOn(pane) == null
+    private fun readable(pane: ChartPaneState) = pane.chartType != ChartType.RENKO && playerOn(pane) == null && researchRunOn(pane) == null && !bankAnalysisPaused(pane)
 
     /** The reading of the bars that [pane] shows now, or null. A reading that knows a later bar is never shown in a replay. */
     fun readingOf(pane: ChartPaneState = state.activePane()): ChartReading? {
@@ -951,7 +952,7 @@ class TerminalController(
         if (isDataset(pane)) return datasets[pane.instrumentId]?.at(pane.timeframe()) ?: ChartDatasets.emptySnapshot(pane.instrumentId, pane.timeframe())
         val instrument = instrumentFor(pane)
         // A live pane without data stays empty. It never shows demo bars instead.
-        if (!instrument.demoOnly) return liveStates[key]?.snapshot?.let { withOlder(key, it) } ?: emptyLiveSnapshot(instrument, pane)
+        if (!instrument.demoOnly) return liveStateFor(pane)?.snapshot?.let { withOlder(key, it) } ?: emptyLiveSnapshot(instrument, pane)
         return snapshotCache.getOrPut(key) { marketData.loadDemoSeries(instrument, pane.timeframe(), count = 240) }
     }
 
@@ -959,7 +960,29 @@ class TerminalController(
 
     fun isLive(pane: ChartPaneState = state.activePane()): Boolean = !isDataset(pane) && !instrumentFor(pane).demoOnly
 
-    fun liveStateFor(pane: ChartPaneState): LiveSeriesState? = liveStates["${pane.instrumentId}|${pane.timeframeLabel}"]
+    fun liveStateFor(pane: ChartPaneState): LiveSeriesState? = liveStates["${pane.instrumentId}|${pane.timeframeLabel}"]?.checkedBankState()
+
+    private fun usableForReading(s: LiveSeriesState): Boolean = state.replayAsOfMs != null ||
+        !LiveSources.isJForex(s.id.instrument) || (liveSettings.activeFor(s.id.instrument) && s.bankHealth != null && s.checkedBankState().snapshot.isLive)
+
+    /** The chart keeps its closed bars. New live readings need a current, timestamped quote. */
+    fun bankAnalysisPaused(pane: ChartPaneState = state.activePane()): Boolean =
+        state.replayAsOfMs == null && isLive(pane) && LiveSources.isJForex(instrumentFor(pane)) &&
+            liveStateFor(pane)?.let(::usableForReading) != true
+
+    /** A login or a change of bridge starts a new bank session. Do not retain the old quote or clock. */
+    fun clearBankFeed() {
+        val bank = liveStates.filterValues { LiveSources.isJForex(it.id.instrument) }
+        bank.values.firstOrNull()?.let { liveClockOffsetMs.remove(it.snapshot.feedIdentity.feedId) }
+        older = older - bank.keys
+        liveStates = liveStates - bank.keys
+    }
+
+    /** Wake Compose even when the network thread is stuck waiting for a response. */
+    fun expireBankQuotes() {
+        val expired = liveStates.filterValues { it.bankHealth != null && it.problem == null && !it.checkedBankState().snapshot.isLive }
+        if (expired.isNotEmpty()) liveStates = liveStates + expired.mapValues { it.value.checkedBankState() }
+    }
 
     /** Every pair of each connected broker, as the broker gave it. The live feed fills it after a connection. */
     var brokerPairs: Map<Broker, List<BrokerPair>> by mutableStateOf(emptyMap())
@@ -1021,7 +1044,7 @@ class TerminalController(
     /** Null when nothing is known about [instrument] yet. */
     fun watchedPrice(instrument: Instrument): WatchedPrice? {
         val series = liveStates.filterKeys { it.substringBefore('|') == instrument.id.value }.values
-        val newest = series.minByOrNull { it.id.timeframe.minutes } ?: return null
+        val newest = series.minByOrNull { it.id.timeframe.minutes }?.checkedBankState() ?: return null
         // A price from after the replay time would show the future.
         if (state.replayAsOfMs != null) return WatchedPrice(null, null, "REPLAY", false, null)
         val price = newest.lastPrice ?: newest.snapshot.candles.lastOrNull()?.close
@@ -1532,7 +1555,7 @@ class TerminalController(
     // ------------------------------------------------------------------ AI / SMC / order flow
 
     fun analysisFor(pane: ChartPaneState = state.activePane()): MarketAnalysis {
-        val candles = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)
+        val candles = if (bankAnalysisPaused(pane)) emptyList() else candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)
         val snapshot = snapshotFor(pane)
         val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs ?: 0L}"
         return analysisCache.getOrPut(key) {
@@ -1552,6 +1575,7 @@ class TerminalController(
     }
 
     fun smcEvidenceFor(pane: ChartPaneState = state.activePane(), limit: Int = 14): List<SmcEvidence> {
+        if (bankAnalysisPaused(pane)) return emptyList()
         val candles = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)
         val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs ?: 0L}"
         val all = smcCache.getOrPut(key) { runCatching { SmcDetector.detectAll(candles) }.noted("Market structure on the chart").getOrDefault(emptyList()) }
@@ -1559,6 +1583,7 @@ class TerminalController(
     }
 
     fun orderFlowFor(pane: ChartPaneState = state.activePane()): OrderFlowSnapshot? {
+        if (bankAnalysisPaused(pane)) return null
         val candles = candlesFor(state.panes.indexOf(pane).coerceAtLeast(0), pane)
         if (candles.isEmpty()) return null
         val key = "${pane.instrumentId}|${pane.timeframeLabel}|${candles.size}|${candles.lastOrNull()?.openTimeEpochMs ?: 0L}"

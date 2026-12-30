@@ -7,6 +7,9 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.fot.feature.autonomous.DeskController
 import com.fot.feature.autonomous.LiveFeedController
@@ -21,6 +24,17 @@ internal fun LiveFeedEffect(live: LiveFeedController, terminal: TerminalControll
     // The series on the active pane is asked for more often, so a change of the pane counts too.
     val looked by remember(live, terminal) { derivedStateOf { terminal.liveOnChart() } }
     LaunchedEffect(live, wanted, looked) { live.follow(wanted) }
+    val scope = rememberCoroutineScope()
+    val bank = terminal.liveSettings.bridgeActive
+    LifecycleStartEffect(terminal, bank) {
+        val expiry = if (!bank) null else scope.launch {
+            while (true) {
+                delay(1_000)
+                terminal.expireBankQuotes()
+            }
+        }
+        onStopOrDispose { expiry?.cancel() }
+    }
     LifecycleStartEffect(live) {
         live.appVisible(true)
         onStopOrDispose { live.appVisible(false) }

@@ -137,12 +137,17 @@ class JForexBridgeSource(
             is ProviderResult.Failure -> got
             is ProviderResult.Success -> got.value.let { b ->
                 if (b.bid == null || b.ask == null || b.offerMs == null) ProviderResult.Failure("NO_OFFER", "The bank gives no price of ${instrument.symbol} now.")
-                else ProviderResult.Success(LiveOffer(b.bid, b.ask, (exchangeNowMs() - b.offerMs).coerceAtLeast(0)))
+                else {
+                    val timing = BankFeedHealth(b.offerMs, exchangeNowMs(), 0, 0, 0, 0, null)
+                    val issue = timing.issue(true)
+                    if (issue != null) ProviderResult.Failure("STALE_OFFER", issue, isTransient = true)
+                    else ProviderResult.Success(LiveOffer(b.bid, b.ask, timing.ageMs()!!.coerceAtLeast(0)))
+                }
             }
         }
     }
 
-    /** The bank leaves a bar out only when its market was closed: weekends, daily breaks and holidays. Every request goes on where the last one ended. */
+    /** A time grid alone cannot distinguish sessions from missing bars. BankGapCheck verifies recent holes against the bank. */
     override fun closedAt(instrument: Instrument, timeMs: Long): Boolean = true
 
     override fun loadHistory(request: HistoryRequest): ProviderResult<List<Candle>> = when (val got = bars(request)) {

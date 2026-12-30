@@ -61,6 +61,33 @@ class BrokerHistoryTest {
             ProviderResult.Success(LiveBars(chunks.getOrNull(page++).orEmpty(), null))
     }
 
+    @Test fun aSlowBankPageRetriesAtTheSameCursorAndStopsAtTheBound() {
+        val catalog = FileDatasetCatalog(tmp.newFolder())
+        val history = BrokerHistory(catalog, tmp.newFolder(), { now })
+        val bank = Bank(now)
+        val requests = mutableListOf<HistoryRequest>()
+        var stuck = false
+        val source = object : LiveBarSource by bank {
+            override fun bars(request: HistoryRequest): ProviderResult<LiveBars> {
+                requests += request
+                if (stuck || requests.size == 2) return ProviderResult.Failure("SLOW_ANSWER", "Still loading.", true)
+                return bank.bars(request)
+            }
+        }
+        val from = now - 2_500 * hour
+        val saved = history.save(source, eur, Timeframe.H1, from, now) as BrokerHistory.Outcome.Saved
+        assertEquals(requests[1].sinceEpochMs, requests[2].sinceEpochMs)
+        assertEquals(requests[1].limit / 2, requests[2].limit)
+        assertTrue(saved.bars > LiveSources.MAX_LIMIT)
+        val control = history.save(bank, eur, Timeframe.H1, from, now) as BrokerHistory.Outcome.Saved
+        assertEquals(control.bars, saved.bars)
+        assertEquals((control.result as ImportResult.Success).manifest.datasetId, (saved.result as ImportResult.Success).manifest.datasetId)
+        stuck = true
+        requests.clear()
+        assertEquals("SLOW_ANSWER", (history.save(source, eur, Timeframe.H1, from, now) as BrokerHistory.Outcome.Failed).code)
+        assertEquals(3, requests.size)
+    }
+
     @Test fun unorderedOverlappingPagesAreWrittenOnceAndPartialBarsStayOut() {
         val catalog = FileDatasetCatalog(tmp.newFolder())
         val data = List(25) { Candle(now + it * hour, 1.1, 1.2, 1.0, 1.15, 3.0) }

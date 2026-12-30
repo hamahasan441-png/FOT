@@ -59,7 +59,7 @@ class DatasetFileImporter(
                 workDir.deleteRecursively()
             }
             n >= 3 && head[0] == LZMA && head[1] == ZERO && head[2] == ZERO -> ImportResult.Rejected("BI5_WITHOUT_DATE",
-                "A BI5 file does not state its symbol or its date. Put it into a ZIP with its folders, for example XAUUSD/2024/00/31/00h_ticks.bi5.")
+                "A BI5 file does not state its symbol or its date. Put it into a ZIP with its folders, for example XAUUSD/2024/00/31_ticks.bi5 or XAUUSD/2024/00/31/00h_ticks.bi5.")
             else -> CsvDatasetImporter(catalog, nowMs).import(stream, request, sizeHintBytes)
         }
     }
@@ -152,7 +152,7 @@ class DatasetFileImporter(
         val timeframe = request.timeframe ?: return ImportResult.Rejected("TIMEFRAME_REQUIRED", "FOT builds bars from BI5 files. Choose a timeframe.")
         val files = names.map { name ->
             Bi5File.of(workDir, name) ?: return ImportResult.Rejected("BI5_WITHOUT_DATE",
-                "The folders of $name do not state its symbol and date. Expected for example XAUUSD/2024/00/31/00h_ticks.bi5, where 00 is January.")
+                "The folders of $name do not state its symbol and date. Expected for example XAUUSD/2024/00/31_ticks.bi5 or XAUUSD/2024/00/31/00h_ticks.bi5, where 00 is January.")
         }
         val closed = request.sessionCalendar ?: MarketSessions.FX_WEEKEND.takeIf { request.assetClass == AssetClass.FX || request.assetClass == AssetClass.METAL }
         val bars = File(workDir, JOINED)

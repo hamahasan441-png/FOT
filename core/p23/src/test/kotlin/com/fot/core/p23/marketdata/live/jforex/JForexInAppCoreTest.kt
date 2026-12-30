@@ -112,6 +112,11 @@ class JForexInAppCoreTest {
         sdk.install()
         assertTrue(sdk.installed)
         assertEquals(listOf("a.jar", "b.jar"), tmp.root.list()!!.sorted())
+        // Same length as the locked file. The valid second jar must not be fetched.
+        File(tmp.root, "a.jar").writeBytes(bad)
+        answers = mapOf(files[0].url to good)
+        sdk.install()
+        assertTrue(sdk.jars.all { it.readBytes().contentEquals(good) })
     }
 
     @Test
