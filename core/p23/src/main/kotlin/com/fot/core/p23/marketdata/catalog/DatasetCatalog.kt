@@ -253,14 +253,14 @@ class FileDatasetCatalog(
                     from = at + 1
                 }
                 if (found < 6) return@forEach
-                fun field(k: Int): String = line.substring(cut[k - 1] + 1, cut[k])
-                fun value(k: Int): Double? = if (k < found) field(k).takeIf { it.isNotEmpty() }?.toDouble() else null
-                if (field(1).isEmpty()) return@forEach
+                fun number(k: Int) = RecordDecimal.read(line, cut[k - 1] + 1, cut[k])
+                fun value(k: Int) = if (k < found && cut[k] > cut[k - 1] + 1) number(k) else null
+                if (cut[1] == first + 1) return@forEach
                 // Most bars state the same as the one before, so they share it.
                 if (columns > FUTURES_AT) DatasetFuturesDetail.state { value(FUTURES_AT + it) }.let { if (it != state) state = it }
                 out.add(
                     Candle(
-                        ts, field(1).toDouble(), field(2).toDouble(), field(3).toDouble(), field(4).toDouble(),
+                        ts, number(1), number(2), number(3), number(4),
                         value(5) ?: com.fot.core.p23.marketdata.CandleProjection.VOLUME_ABSENT_PLACEHOLDER,
                         value(TRADE_DETAIL_AT), value(TRADE_DETAIL_AT + 1), state, if (columns > OTHER_AT) DatasetOther.bar { value(OTHER_AT + it) } else null,
                     ),

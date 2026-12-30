@@ -1021,3 +1021,19 @@ the new build and keyboard navigation before reporting device success.
   voice, thermal and battery behavior, and use only licensed market data with
   documented exposure. Keep the synthetic result separate. The [detailed
   plan](OMEGA_PLAN_CKB.md) records the remaining gates and rollback checks.
+
+## 2026-12-30 • Preserve exact candle values under the one-million-row load
+
+The [complete push check](https://github.com/hamahasan441-png/FOT/actions/runs/52716503148)
+and local build at `c781dbfe` passed (2,631 passed, zero failed, 11 skipped).
+The extra opt-in H02 test was unstable. Its 4,928 ms median rose to 6,394 ms
+and 5,905 ms in two subsequent isolated runs, above the 5,000 ms budget.
+The catalog now reads ordinary small decimal fields directly from their row.
+Use a single division only with exactly representable operands, otherwise
+keep the platform parser. Serialized data, timestamps, range guards, precision
+and the benchmark threshold are unchanged.
+
+Standalone Kotlin/JUnit passed 10 tests, including the real catalog benchmark
+(4,128.82 ms median, three resolutions), over 60,000 raw-bit comparisons with
+the platform parser, and rejection of malformed fields. Recheck all module
+tests, eight opt-in measurements, the exported ledgers, Android and lint.
