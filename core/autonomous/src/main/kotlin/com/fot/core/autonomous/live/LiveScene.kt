@@ -9,7 +9,7 @@ enum class WindowPhase(val label: String) { TRAINING("Training"), CHECK("Frozen"
 
 data class LiveWindow(val number: Int, val count: Int, val trainFromMs: Long, val trainToMs: Long, val testFromMs: Long, val testToMs: Long,
                       val phase: WindowPhase, /** The version that is frozen for the test bars. */ val version: String = "", val text: String = "", val returnPct: Double? = null,
-                      val netR: Double? = null) {
+                      val netR: Double? = null, /** The rule was fixed before the test, so nothing is learned from the bars before the window. */ val fixed: Boolean = false) {
     val result get() = netR ?: returnPct
     val unit get() = if (netR != null) "R" else "%"
 }
@@ -67,7 +67,7 @@ data class LiveScene(
             STAGE_STARTED -> at.copy(state = RunState.RUNNING, message = "", stage = e.text)
             DATASET_VALIDATED -> at.copy(fromMs = e.fromMs, toMs = e.toMs)
             WALK_FORWARD_WINDOW_STARTED -> {
-                val w = window(e, WindowPhase.TRAINING)
+                val w = window(e, if (e.values["fixed"] == 1.0) WindowPhase.CHECK else WindowPhase.TRAINING)
                 if (w.number <= (windows.lastOrNull()?.number ?: 0)) at.copy(window = w, windows = emptyList()).withoutTrades() else if (windows.isEmpty()) at.copy(window = w).withoutTrades() else at.copy(window = w)
             }
             WALK_FORWARD_WINDOW_FROZEN -> at.copy(window = window(e, WindowPhase.CHECK).copy(version = e.text))
@@ -115,7 +115,7 @@ data class LiveScene(
     private fun withoutTrades() = copy(trades = emptyList(), closed = 0, wins = 0, totalR = 0.0)
     private fun window(e: ResearchEvent, phase: WindowPhase): LiveWindow {
         fun ms(key: String) = e.values[key]?.toLong() ?: 0L
-        return LiveWindow(e.values["window"]?.toInt() ?: 1, e.values["windows"]?.toInt() ?: 1, ms("trainFromMs"), ms("trainToMs"), ms("testFromMs"), ms("testToMs"), phase)
+        return LiveWindow(e.values["window"]?.toInt() ?: 1, e.values["windows"]?.toInt() ?: 1, ms("trainFromMs"), ms("trainToMs"), ms("testFromMs"), ms("testToMs"), phase, fixed = e.values["fixed"] == 1.0)
     }
 
     companion object {

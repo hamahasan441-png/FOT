@@ -73,13 +73,22 @@ object RandomEntryTest {
     const val RUNS = 199
     private const val MAX_P = 0.05
 
+    /**
+     * [advantageR] is how much more a trade earned than with random entries, and [spreadR] is how much the mean of a random run
+     * differs from one run to the next. Both are null when nothing was compared.
+     */
+    class Compared(val verdict: StatVerdict, val advantageR: Double? = null, val spreadR: Double? = null)
+
     /** Returns null when [interrupted] became true. */
-    fun run(request: BacktestLabRequest, report: BacktestLabReport, seed: Long, policy: StatPolicy, interrupted: () -> Boolean = { false }): StatVerdict? {
+    fun run(request: BacktestLabRequest, report: BacktestLabReport, seed: Long, policy: StatPolicy, interrupted: () -> Boolean = { false }): StatVerdict? =
+        compare(request, report, seed, policy, interrupted)?.verdict
+
+    fun compare(request: BacktestLabRequest, report: BacktestLabReport, seed: Long, policy: StatPolicy, interrupted: () -> Boolean = { false }): Compared? {
         val work = request.workspace ?: SeriesWorkspace(request.series)
         val series = request.series
         val result = report.trades
         fun meanR(trades: List<SimulatedTrade>) = trades.sumOf { it.rMultiple } / trades.size
-        if (report.status != "OK" || result.size < policy.minTrades) return StatVerdict.inconclusive(METHOD, policy, result.size, "${result.size} trades; ${policy.minTrades} are needed.")
+        if (report.status != "OK" || result.size < policy.minTrades) return Compared(StatVerdict.inconclusive(METHOD, policy, result.size, "${result.size} trades; ${policy.minTrades} are needed."))
         val first = maxOf(request.startIndex, request.warmUpBars)
         val last = minOf(request.endIndex ?: series.candles.lastIndex, series.candles.lastIndex) - 1
         val signals = work.signals(request).first
@@ -87,12 +96,13 @@ object RandomEntryTest {
         val long = result.count { it.direction == Direction.LONG }
         val short = result.size - long
         val quiet = signals.map { if (it.hasEntry) it.copy(longEntry = false, shortEntry = false) else it }
-        if (last - first + 1 < 4 * result.size) return StatVerdict.inconclusive(METHOD, policy, result.size, "The entries cover too much of the series for a comparison.")
+        if (last - first + 1 < 4 * result.size) return Compared(StatVerdict.inconclusive(METHOD, policy, result.size, "The entries cover too much of the series for a comparison."))
         val own = meanR(result)
         val random = Random(seed)
         val config = request.kernel()
         var asGood = 0
         var sum = 0.0
+        var squares = 0.0
         repeat(RUNS) {
             if (interrupted()) return null
             val entries = ArrayList(quiet)
@@ -112,11 +122,14 @@ object RandomEntryTest {
                 signals = entries, atrOf = work::atr, conditions = request.conditions).run().trades
             val r = if (trades.isEmpty()) 0.0 else meanR(trades)
             sum += r
+            squares += r * r
             if (r >= own) asGood++
         }
         val p = (1.0 + asGood) / (RUNS + 1)
-        return StatVerdict(METHOD, if (p <= MAX_P) StatOutcome.PASS else StatOutcome.FAIL, p, policy.version, result.size,
-            String.format(Locale.ROOT, "Mean result of a trade: %.3f R, with random entries %.3f R. %d of %d random runs were as good.", own, sum / RUNS, asGood, RUNS))
+        val mean = sum / RUNS
+        return Compared(StatVerdict(METHOD, if (p <= MAX_P) StatOutcome.PASS else StatOutcome.FAIL, p, policy.version, result.size,
+            String.format(Locale.ROOT, "Mean result of a trade: %.3f R, with random entries %.3f R. %d of %d random runs were as good.", own, mean, asGood, RUNS)),
+            own - mean, sqrt((squares / RUNS - mean * mean).coerceAtLeast(0.0)))
     }
 }
 

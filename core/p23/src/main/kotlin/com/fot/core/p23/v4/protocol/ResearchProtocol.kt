@@ -13,6 +13,7 @@ import com.fot.core.autonomous.execution.DatasetResolveResult
 import com.fot.core.autonomous.execution.DatasetSource
 import com.fot.core.autonomous.execution.DatasetSourceResolver
 import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.execution.FoldPlan
 import com.fot.core.autonomous.execution.PositionManagement
 import com.fot.core.autonomous.execution.MarketStress
 import com.fot.core.autonomous.execution.MatchedReturns
@@ -54,6 +55,7 @@ import com.fot.core.autonomous.stats.ParameterStabilitySurface
 import com.fot.core.autonomous.stats.StatOutcome
 import com.fot.core.autonomous.stats.StatPolicy
 import com.fot.core.autonomous.stats.StatVerdict
+import com.fot.core.autonomous.stats.TestSight
 import com.fot.core.autonomous.stats.TrialMarket
 import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.model.AssetClass
@@ -122,13 +124,15 @@ data class ResearchProtocolSpec(
      * How a candidate is judged. In design 1 the walk-forward chooses between candidate and baseline, which
      * cannot say whether the candidate is better. In design 2 the candidate is fixed: it is tested on every
      * window, compared with the baseline on the same bars, and with random entries. In design 3 it must also earn
-     * with orders that come later and with bars that are missing.
+     * with orders that come later and with bars that are missing. In design 4 every window counts, because nothing is
+     * learned from the bars before it, and the windows are as long as the trades of the candidate need. A candidate that is
+     * not accepted is rejected only when no edge worth having fits its trades any more ([TestSight]).
      */
     val design: Int = 1,
     /** Design 2: neighbours of [strategy] for the stability surface. They are never selected, so they are no trials. */
     val stabilityGrid: List<WalkForwardVariant> = emptyList(),
 ) {
-    init { require(maxHoldingBars == null || maxHoldingBars > 0); require(design in 1..3) }
+    init { require(maxHoldingBars == null || maxHoldingBars > 0); require(design in 1..4) }
 
     val allVariants: List<WalkForwardVariant>
         get() = if (variants.any { it.definition.id == strategy.id && it.definition.version == strategy.version }) variants
@@ -242,6 +246,7 @@ class ResearchProtocol(
         var wfo: WalkForwardOptimizationReport? = null
         var best: WalkForwardRatioReport? = null
         var guardRan = false
+        var sight: TestSight? = null
         val verdicts = ArrayList<DossierVerdict>()
         val stopReasons = ArrayList<String>()
         val downgradeReasons = ArrayList<String>()
@@ -419,7 +424,8 @@ class ResearchProtocol(
         }
         val bars = resolved.series.candles.size
         if (bars < c.spec.minBars) return StepResult(ProtocolStepStatus.STOPPED, listOf(p.datasetId), listOf(p.fingerprint), "INSUFFICIENT_BARS: $bars bars (< ${c.spec.minBars}).")
-        val folds = c.spec.splitPlan.trainValidationRatios.flatMap { WalkForwardPlanner.plan(bars, c.spec.splitPlan, it) }
+        val folds = if (c.spec.design < 4) c.spec.splitPlan.trainValidationRatios.flatMap { WalkForwardPlanner.plan(bars, c.spec.splitPlan, it) }
+            else { c.dataset = resolved; windows(c.spec, resolved, c.work) }
         if (folds.isEmpty()) return StepResult(ProtocolStepStatus.STOPPED, listOf(p.datasetId), listOf(p.fingerprint), "SPLIT_PLAN_EMPTY: no walk-forward fold fits $bars bars.")
         val splitHash = Hashing.sha256(folds.joinToString(";") { "${it.ratio}:${it.trainStart}-${it.trainEnd}/${it.validationStart}-${it.validationEnd}/${it.testStart}-${it.testEnd}" })
         c.dataset = resolved
@@ -590,7 +596,7 @@ class ResearchProtocol(
         val baseline = c.spec.allVariants.firstOrNull { it.definition != c.spec.strategy }?.definition
         val returns = if (plans.isEmpty() || baseline == null) null else {
             val base = request(c)
-            MatchedReturns.measure(base, base.copy(strategy = baseline), plans.first().testStart, plans.last().testEnd, plans.size)
+            MatchedReturns.measure(base, base.copy(strategy = baseline), plans.first().testStart, plans.last().testEnd, periods(c.spec, plans.size))
         }
         c.verdict(9, returns?.verdict(c.spec.statPolicy, c.spec.seed), MatchedReturns.METHOD, "No matched test windows.")
         if (plans.isNotEmpty()) {
@@ -660,7 +666,11 @@ class ResearchProtocol(
         } else {
             val stress = CostStress.run(c.spec.costs, c.spec.statPolicy, report.trades.size) { costs -> BacktestLabEngine.run(request(c, costs = costs)).metrics?.netReturnPct }
             c.verdict(11, stress.verdict, "COST_STRESS", "Cost stress not computed.")
-            if (c.spec.design >= 2) c.verdict(11, RandomEntryTest.run(request(c), report, c.spec.seed, c.spec.statPolicy, c.interrupted), RandomEntryTest.METHOD, "Interrupted.")
+            if (c.spec.design >= 2) {
+                val random = RandomEntryTest.compare(request(c), report, c.spec.seed, c.spec.statPolicy, c.interrupted)
+                c.verdict(11, random?.verdict, RandomEntryTest.METHOD, "Interrupted.")
+                if (c.spec.design >= 4) sight(c, random)
+            }
             if (c.spec.design >= 3) {
                 c.verdict(11, MarketStress.latency(request(c), report, c.spec.statPolicy, c.interrupted), MarketStress.LATENCY, "Interrupted.")
                 c.verdict(11, MarketStress.missing(request(c), report, c.spec.seed, c.spec.statPolicy, c.interrupted), MarketStress.MISSING, "Interrupted.")
@@ -672,6 +682,14 @@ class ResearchProtocol(
         val hash = Hashing.sha256(JSON.encodeToString(ListSerializer(DossierVerdict.serializer()), step))
         return StepResult(if (step.all { it.outcome == StatOutcome.INCONCLUSIVE.name }) ProtocolStepStatus.INCONCLUSIVE else ProtocolStepStatus.DONE,
             listOf("robustness:${hash.take(16)}"), listOf(hash), step.joinToString("; ") { "${it.name} ${it.outcome}" })
+    }
+
+    /** What the test windows could show at all, and what they leave possible. */
+    private fun sight(c: Ctx, random: RandomEntryTest.Compared?) {
+        val r = c.best?.folds.orEmpty().flatMap { it.testReport?.trades.orEmpty() }.map { it.rMultiple }.toDoubleArray()
+        c.sight = TestSight.of(r, c.best?.deflatedSharpe?.trials ?: 1, random?.advantageR, random?.spreadR, c.spec.statPolicy)
+        val s = c.sight ?: return
+        for ((name, value) in listOf(TestSight.SMALLEST to s.smallestR, TestSight.POSSIBLE to s.possibleR)) c.verdicts += DossierVerdict(11, name, RECORDED, value, c.spec.statPolicy.version, s.trades, s.text())
     }
 
     /** Grid coordinates from the variants' parameter values (index of each value in its sorted distinct list). */
@@ -703,6 +721,8 @@ class ResearchProtocol(
         c.experimentVerdict = when {
             c.spec.design >= 2 -> when {
                 wfoVerdict == WalkForwardVerdict.RESEARCH_SUPPORTED && gates.all(c::passed) -> "ACCEPTED"
+                // Too few trades to tell are no evidence against the rule.
+                c.spec.design >= 4 && c.sight?.open != false -> "INCONCLUSIVE"
                 wfoVerdict == WalkForwardVerdict.REJECTED || c.failed(MatchedReturns.METHOD) || c.failed(RandomEntryTest.METHOD) -> "REJECTED"
                 else -> "INCONCLUSIVE"
             }
@@ -929,6 +949,7 @@ class ResearchProtocol(
          * The plan then gets a new run and a new experiment, and what an earlier version of the app stored stays as it is.
          */
         const val ENGINE = 5
+        private const val PERIODS = 48
         private fun suffix(engine: Int) = if (engine == 1) "" else "-e$engine"
 
         /** The experiment that a run of the specification [specHash] writes. */
@@ -943,6 +964,17 @@ class ResearchProtocol(
             BacktestLabRequest(positionManagement = PositionManagement(maxBarsInTrade = spec.maxHoldingBars), strategy = strategy, series = d.series, costs = costs, warmUpBars = spec.splitPlan.warmUpBars,
                 generatedAtEpochMs = spec.generatedAtMs, provenance = d.provenance, signalModel = spec.signalModel, workspace = work)
 
+        /** The test windows of a run. */
+        internal fun windows(spec: ResearchProtocolSpec, d: ResolvedDataset, work: SeriesWorkspace): List<FoldPlan> =
+            if (spec.design < 4) WalkForwardPlanner.plan(d.series.candles.size, spec.splitPlan, spec.splitPlan.trainValidationRatios.first())
+            else WalkForwardOptimizer.plans(walkForwardRequest(spec, d, work), spec.splitPlan.trainValidationRatios.first())
+
+        /**
+         * Equal parts of all test windows in which a run is compared with another one. Long windows for a slow rule are few, so
+         * from design 4 on the number of parts does not depend on them.
+         */
+        internal fun periods(spec: ResearchProtocolSpec, windows: Int): Int = if (spec.design < 4) windows else maxOf(windows, PERIODS)
+
         /** The walk-forward of a run without its trial count, which changes only the deflated Sharpe ratio. */
         internal fun walkForwardRequest(spec: ResearchProtocolSpec, d: ResolvedDataset, work: SeriesWorkspace): WalkForwardOptimizationRequest {
             val fixed = spec.design >= 2
@@ -950,7 +982,7 @@ class ResearchProtocol(
             return WalkForwardOptimizationRequest(
                 positionManagement = PositionManagement(maxBarsInTrade = spec.maxHoldingBars),
                 variants = if (fixed) listOf(candidate) else spec.allVariants, comparison = if (fixed) spec.allVariants - candidate else emptyList(),
-                minValidationShare = if (fixed) spec.statPolicy.minPositiveFoldShare else null, workspace = work,
+                minValidationShare = if (fixed) spec.statPolicy.minPositiveFoldShare else null, workspace = work, fixedRule = spec.design >= 4,
                 series = d.series, config = spec.splitPlan, costs = spec.costs, generatedAtEpochMs = spec.generatedAtMs,
                 statPolicy = spec.statPolicy, provenance = d.provenance, signalModel = spec.signalModel,
             )

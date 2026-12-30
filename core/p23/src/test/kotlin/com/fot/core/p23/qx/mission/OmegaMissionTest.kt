@@ -326,7 +326,12 @@ class OmegaMissionTest {
         assertNull(MissionCritique.of(base.copy(verdict = "ACCEPTED")))
         assertNull(MissionCritique.of(base.copy(state = CandidateState.WAITING, verdict = "")))
         assertEquals(FailureCause.NOT_TESTED, MissionCritique.of(base.copy(state = CandidateState.NOT_VALID, verdict = "", note = "why"))!!.cause)
-        assertTrue(FailureCause.entries.filter { it.canChange }.none { it == FailureCause.NO_EDGE || it == FailureCause.LUCK })
+        assertTrue(FailureCause.entries.filter { it.canChange }.none { it == FailureCause.NO_EDGE || it == FailureCause.LUCK || it == FailureCause.TOO_SMALL_TO_SEE })
+        // The same failed check says no with many trades, and nothing while an edge is still possible.
+        fun chance(possible: Double) = MissionCritique.of(base.copy(verdict = "INCONCLUSIVE", checks = listOf(MissionCheck("RANDOM_ENTRY", "FAIL", null, "Not better.")), sight = "Up to $possible R.", possibleEdgeR = possible))!!
+        assertEquals(FailureCause.NO_EDGE to "Not better. Up to 0.04 R.", chance(0.04).let { it.cause to it.detail })
+        assertEquals(FailureCause.TOO_SMALL_TO_SEE to "Not better. Up to 0.3 R.", chance(0.3).let { it.cause to it.detail })
+        assertFalse(chance(0.3).permitsRefinement)
     }
 
     private companion object {

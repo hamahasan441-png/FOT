@@ -76,7 +76,9 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
         /** Design 2: more than one year of five-minute bars around the clock. */
         const val MAX_BARS = 120_000
         const val MAX_BARS_DESIGN_1 = 20_000
-        const val CURRENT_DESIGN = 3
+        const val CURRENT_DESIGN = 4
+        /** From design 4 on a test window is long enough for this many trades of the rule. */
+        const val TRADES_PER_WINDOW = 10
         /** Design 2 always has a time exit. Without one, no gap between training and test bars is long enough. */
         const val DEFAULT_HOLDING_BARS = 60
         private const val MAX_RUNTIME_MS = 1_800_000L
@@ -216,7 +218,7 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
             monteCarloRuns = 50, monteCarloSeed = request.seed)
         // Every bar after the first training block belongs to exactly one test window.
         else WalkForwardConfig(inSampleBars = 3 * test, testBars = test, stepBars = test, trainValidationRatios = listOf(0.7),
-            minEvaluatedWindows = 3, monteCarloRuns = 1_000, monteCarloSeed = request.seed)
+            minEvaluatedWindows = 3, monteCarloRuns = 1_000, monteCarloSeed = request.seed, tradesPerTest = TRADES_PER_WINDOW.takeIf { request.design >= 4 })
         if (WalkForwardPlanner.plan(bars.size, config, config.trainValidationRatios.first()).size < 2) return blocked("Insufficient planned walk-forward folds.")
         val spec = ResearchProtocolSpec(hypothesis = h, dataset = request.selection,
             strategy = candidate, variants = listOf(WalkForwardVariant("baseline", base),
@@ -245,14 +247,15 @@ class QxResearchBridge(private val resolver: DatasetSourceResolver) {
         val bars = dataset.series.candles
         if (dataset.provenance.fingerprint != prepared.datasetFingerprint || bars.last().openTimeEpochMs >= prepared.reservedFromMs) return AccountResult.Unavailable("The data of this plan has changed.")
         val spec = prepared.spec
-        val windows = WalkForwardPlanner.plan(bars.size, spec.splitPlan, spec.splitPlan.trainValidationRatios.first()).ifEmpty { return AccountResult.Unavailable("The plan has no test window.") }
+        val work = SeriesWorkspace(dataset.series)
+        val windows = ResearchProtocol.windows(spec, dataset, work).ifEmpty { return AccountResult.Unavailable("The plan has no test window.") }
         val terms = question.terms
         val from = windows.first().testStart
         val to = windows.last().testEnd
         val rate = if (!terms.needsRate) null else rateId?.let { AccountFacts.rates(catalog, it, terms.quoteCurrency, terms.currency, bars[from].openTimeEpochMs, bars[to].openTimeEpochMs) }
             ?: return AccountResult.Unavailable("There is no dataset with the exchange rate from ${terms.quoteCurrency} to ${terms.currency} for this time. Import one first.")
         val hours = dataset.provenance.datasetId?.let(catalog::get)?.let(AccountFacts::hours)
-        return AccountCheck.run(ResearchProtocol.backtestRequest(spec, dataset, SeriesWorkspace(dataset.series)), from, to, question, MarketConditions(hours, rate))
+        return AccountCheck.run(ResearchProtocol.backtestRequest(spec, dataset, work), from, to, question, MarketConditions(hours, rate))
     }
 
     /** Fills the trades of the plan at the bid and ask that are saved for its last days. It writes nothing, and it reads no reserved bar. */

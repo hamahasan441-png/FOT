@@ -22,6 +22,7 @@ object MissionReport {
             m.question != null && m.candidates.isEmpty() -> (if (m.question.rules.isEmpty()) "The study found nothing that holds" else "The price did not move the way the reason says") + ", so no rule was tested."
             selected != null -> "Rule ${selected.number} passed every test on the development data. It is not confirmed on untouched bars."
             m.candidates.none { it.state == CandidateState.TESTED } -> "No rule was tested, so there is no conclusion."
+            m.candidates.any { it.couldNotTell } -> "No rule passed every test, so none of them is worth trading now. For ${m.candidates.count { it.couldNotTell }} of ${m.candidates.count { it.state == CandidateState.TESTED }} the test could not tell: an edge is still possible there and not shown."
             else -> "No rule passed every test. On this data none of them is worth trading."
         }
     }
@@ -87,7 +88,7 @@ object MissionReport {
                 if (c.note.isNotEmpty()) appendLine("- Note: ${c.note}")
                 c.critique?.let { appendLine("- Why it failed: ${it.text()}") }
                 if (c.state == CandidateState.TESTED) {
-                    appendLine("- Test windows: ${c.trades} trades" + (c.expectancyR?.let { ", " + String.format(Locale.ROOT, "%.3f R", it) + " for each" } ?: if (c.trades == 0) ". A rule reaches them only after it passes training and validation." else ""))
+                    appendLine("- Test windows: ${c.trades} trades" + (c.expectancyR?.let { ", " + String.format(Locale.ROOT, "%.3f R", it) + " for each" } ?: if (c.trades == 0) ". The rule made no trade in them." else ""))
                     c.why.forEach { appendLine("- $it") }
                     c.notes.forEach { appendLine("- $it") }
                     appendLine("- Plan `${c.planId}`, dossier `${c.dossierHash}`")

@@ -1,6 +1,7 @@
-# Phase 09 — validation design 2
+# Phase 09 — validation designs
 
-Status: every new frozen plan uses it. Plans saved before keep design 1 and their hash.
+Status: every new frozen plan uses design 4, see [the end](#design-4-the-judge-that-can-see). Plans saved before keep their design, their
+hash and their record. Design 3 is design 2 with two more gates: orders that come one bar later, and bars that are missing.
 
 ## Why
 
@@ -72,3 +73,82 @@ The deflated Sharpe ratio needs the number of configurations that were tried on 
 - A final holdout is not part of the protocol. The reserved bars stay unread.
 - The thresholds are still the provisional ones of the statistics policy.
 - A plan that is stopped starts again from its first step. It gives the same result.
+
+## Design 4: the judge that can see
+
+### What was wrong
+
+A judge that never says yes looks strict. It can also be blind. So the full test got rules whose truth is known: made-up 4H prices, 1.2 % a
+bar, with a real effect planted in them. Costs are included. The result of design 3:
+
+- It **never** accepted a rule that trades seldom, however good it was.
+- Nothing is learned in training, because the numbers of the rule are fixed before the test. But a window counted only when the rule had also
+  earned in the bars before it. For a rule with 180 trades that check holds about one trade, so it was a coin toss that threw the evidence
+  away: of 180 trades about 8 counted.
+- With less than about 7,800 bars the safety gaps took the whole check, and no window counted at all.
+- A rule of medium speed that earns +0.19 R a trade was rejected in all 24 markets, and a slow one in about every third. So a "no" said nothing.
+
+### What changed
+
+| Part | Rule |
+|---|---|
+| Windows | Every window counts. The bars before it are only compared with it, after the same safety gap |
+| Length | A window is long enough for 10 trades of the rule, and never shorter than before. There are at least 3 windows, and every bar after the first block is in exactly one. Only the **number** of trades decides about the length, never their result |
+| Comparison with the simple rule | 48 equal parts of all windows, because a slow rule has few of them |
+| Own windows of the owner | The lengths stay as they were chosen. All of them count |
+| The gates | The same as before, with the same limits. Nothing got easier to pass |
+| Every "no" | Says how small an edge this test could see, and how large one can still be |
+| Rejected or undecided | A rule is rejected only when an edge of 0.10 R a trade is no longer likely (95 %). Otherwise the test could not tell, and says so |
+
+The smallest edge that a test sees is the one that passes the deflated Sharpe ratio in 80 % of all cases, for this number of trades and tries.
+The largest one that is possible also counts what random entries earn in the same market, so a rise of the market is not taken for a skill
+of the rule. Both values are recorded and are no gate.
+
+### Measured
+
+24 made-up markets for each row, the same ones for both designs, 10,500 bars:
+
+| Rule | True edge | Trades | Design 3 accepts | Design 4 accepts | Design 4 rejects |
+|---|---|---|---|---|---|
+| Fast | +0.09 R | 745 | 3 | 16 | 0 |
+| Medium | +0.19 R | 335 | 0 | 18 | 0 |
+| Slow | +0.16 R | 180 | 0 | 5 | 0 |
+| Slow | +0.28 R | 180 | 0 | 18 | 0 |
+| Very slow | +0.64 R | 40 | 0 | 10 | 0 |
+| Very slow | +1.06 R | 40 | 0 | 17 | 0 |
+
+The rules that were not accepted were called undecided, never rejected. The test said before that it sees +0.11 R, +0.21 R, +0.31 R, +0.31 R,
++0.64 R and +0.58 R in these rows, which fits what it found.
+
+And where nothing is:
+
+| Prices | Design 4 accepts |
+|---|---|
+| No effect at all, fast rule, true result −0.09 R | 0 of 12, and all 12 are rejected |
+| An effect that only pays the costs, three speeds, true result −0.02 to +0.03 R | 4 of 180 |
+| A rising market and entries that know nothing, two speeds | 0 of 120 |
+| Whole campaigns, first look included, on prices of chance | 0 of 308 rules, in 36 campaigns with 288 hypotheses |
+
+`JudgePowerTest` keeps a small part of this as a test. When a change of a check makes the judge blind again, it fails. The whole table:
+`./gradlew :core:p23:judgePower --args="24 4 10500,0.03,12,0.015"`, see `JudgePower.kt`.
+
+### Seven nights on real prices again
+
+The same seven nights of the researcher, 17 rules on BTC, ETH, SOL, XRP and PAXG:
+
+| | Design 3 | Design 4 |
+|---|---|---|
+| Accepted | 0 | 0 |
+| Rejected, and the trades are enough to say so | cannot be said | 15, most with 230 to 1,160 trades |
+| Could not tell | cannot be said | 2, simple rules on gold with 70 and 80 trades, up to +0.37 R still possible |
+
+So these rules were not lost by a blind judge. They really earn nothing after costs.
+
+### Limits
+
+- The planted effects are simple, and real ones come and go. The numbers say what the test can see, and nothing about any market.
+- A slow rule still needs a large edge: 170 trades show +0.31 R, and 700 trades show +0.11 R. More trades can only come from more bars or from
+  more markets together, and testing markets together is not built.
+- The first look of a mission reads the same bars as the test. The count of tries and the campaigns on chance speak against a large effect of
+  that, but only the last untouched bars and new prices are free of it.
+- The thresholds, 10 trades a window and 0.10 R, are choices and not laws.

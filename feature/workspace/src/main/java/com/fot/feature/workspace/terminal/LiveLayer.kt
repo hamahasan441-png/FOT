@@ -133,7 +133,7 @@ private fun DrawScope.drawWindows(scene: LiveScene, g: ChartGeometry, mapper: Ch
         if (ChartText.width(name, color.toArgb(), textPx) < b - a) drawLabel(name, a + 4f * density, plot.top + textPx + 4f * density, color, textPx)
     }
     scene.window?.let { w ->
-        band(w.trainFromMs, w.trainToMs, t.colors.info, "Training ${w.number}/${w.count}")
+        band(w.trainFromMs, w.trainToMs, t.colors.info, "${if (w.fixed) "Before" else "Training"} ${w.number}/${w.count}")
         // The bars between the two parts are left out on purpose, so the gap stays without a colour.
         band(w.testFromMs, w.testToMs, t.colors.accent, if (w.phase == WindowPhase.TRAINING) "Test, not seen yet" else "Test, frozen ${w.version}")
     }

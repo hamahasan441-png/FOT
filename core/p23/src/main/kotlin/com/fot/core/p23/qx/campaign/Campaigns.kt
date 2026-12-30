@@ -333,8 +333,9 @@ class Campaigns(
         val long = m.candidates.filter { it.state == CandidateState.TESTED }
         if (long.isEmpty()) return done.copy(state = HypothesisState.FAILED, cause = FailureCause.NO_EDGE, lesson = "The price never moved the way the reason says, so no rule was worth the long test.")
         val (rule, critique) = nearest(long) ?: return done.copy(state = HypothesisState.FAILED, lesson = "No rule passed.")
-        val few = long.all { MissionCritique.of(it)?.cause == FailureCause.FEW_TRADES }
-        return done.copy(state = if (few) HypothesisState.UNCLEAR else HypothesisState.FAILED, cause = critique.cause, passed = null, lesson = "${rule.origin} came furthest. ${critique.cause.label}. ${critique.cause.lesson}",
+        // A test that could not tell is no answer about the hypothesis.
+        val unclear = critique.cause == FailureCause.FEW_TRADES || rule.couldNotTell
+        return done.copy(state = if (unclear) HypothesisState.UNCLEAR else HypothesisState.FAILED, cause = critique.cause, passed = null, lesson = "${rule.origin} came furthest. ${critique.cause.label}. ${critique.cause.lesson} ${rule.sight}".trim(),
             // The rule that came furthest is the one that a next try changes.
             rules = h.rules.sortedByDescending { it.name == rule.origin })
     }

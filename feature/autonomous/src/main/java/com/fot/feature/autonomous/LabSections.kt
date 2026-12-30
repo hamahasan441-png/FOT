@@ -498,7 +498,7 @@ internal fun LabWindows(controller: AutonomousController, m: ResearchMission, ch
         FotButton("Compare tested rules", { choose(LabSection.COMPARE) }, size = FotButtonSize.SMALL, testTag = "lab_window_compare")
     }
     if (windows.isEmpty()) {
-        if (m.state != MissionState.COMPLETE) Empty("No test window is open", "Training and test periods appear here as the rule runs.")
+        if (m.state != MissionState.COMPLETE) Empty("No test window is open", "The test windows appear here as the rule runs.")
         return
     }
     val tested = windows.filter { it.phase == WindowPhase.TESTED && it.result != null }
@@ -508,7 +508,7 @@ internal fun LabWindows(controller: AutonomousController, m: ResearchMission, ch
     val from = windows.minOf { it.trainFromMs }
     val to = maxOf(windows.maxOf { it.testToMs }, from + 1)
     windows.forEach { WindowRow(it, from, to) }
-    Row(horizontalArrangement = Arrangement.spacedBy(t.space.space4)) { Small("Learning", t.colors.textSecondary); Small("Test", t.colors.accent); Small("The space between is the gap.") }
+    Row(horizontalArrangement = Arrangement.spacedBy(t.space.space4)) { Small("Before", t.colors.textSecondary); Small("Test", t.colors.accent); Small("The space between is the gap.") }
 }
 
 @Composable
@@ -520,7 +520,7 @@ private fun WindowRow(w: LiveWindow, from: Long, to: Long) {
             Small("Window ${w.number} of ${w.count} · ${w.phase.label}", t.colors.textSecondary, Modifier.weight(1f))
             result?.let { Small("${LabView.signed(it)} ${w.unit}", if (it > 0) t.colors.positive else t.colors.negative) }
         }
-        Small("Train ${day(w.trainFromMs)} – ${day(w.trainToMs)} · Test ${day(w.testFromMs)} – ${day(w.testToMs)}")
+        Small("Before ${day(w.trainFromMs)} – ${day(w.trainToMs)} · Test ${day(w.testFromMs)} – ${day(w.testToMs)}")
         Canvas(Modifier.fillMaxWidth().height(t.space.space3)) {
             fun x(ms: Long) = size.width * ((ms - from) / (to - from).toDouble()).toFloat()
             fun part(a: Long, b: Long, color: Color, hollow: Boolean) = if (hollow) drawRect(color, Offset(x(a), 1f), Size((x(b) - x(a)).coerceAtLeast(2f), size.height - 2f), style = Stroke(1f)) else drawRect(color, Offset(x(a), 0f), Size((x(b) - x(a)).coerceAtLeast(2f), size.height))

@@ -281,7 +281,8 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, pro
         if (windowProblem != null) FotNotice(windowProblem, tone = colors.warning, testTag = "mission_window_error")
         else {
             val unit = draft.source?.timeframe?.let { "$it bars" } ?: "bars"
-            Text("Lengths in $unit before safety gaps. Each window advances by ${timing.test} bars. At least $required development bars are needed for research with three tests.",
+            Text("Lengths in $unit before safety gaps. Each window advances by ${timing.test} bars. At least $required development bars are needed for research with three tests." +
+                if (levels) "" else " The rules that FOT tests are fixed, so nothing is learned before a window. Its result is only compared with those bars.",
                 style = FotTheme.tokens.type.caption, color = colors.textSecondary, modifier = Modifier.testTag("mission_window_preview"))
             WindowPreview(timing)
         }

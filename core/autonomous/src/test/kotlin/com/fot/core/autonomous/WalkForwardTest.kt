@@ -108,6 +108,39 @@ class WalkForwardTest {
         assertTrue(WalkForwardPlanner.plan(120, cfg, 0.7).isEmpty())
     }
 
+    @Test fun a_fixed_rule_gets_windows_that_its_trades_need_and_every_bar_once() {
+        val cfg = config(inSampleBars = 600, testBars = 200).copy(minEvaluatedWindows = 3, tradesPerTest = 10)
+        fun windows(trades: Int, bars: Int = 10_000) = WalkForwardPlanner.fixedRule(bars, cfg, 0.7, gap = 120, trades = trades)
+        assertEquals("a fast rule keeps the shortest windows", 47, windows(5_000).size)
+        assertEquals("180 trades, of which 169 fall into the windows", 16, windows(180).size)
+        assertEquals("a slow rule still gets the windows that a verdict needs", 3, windows(12).size)
+        assertEquals("a rule without a trade too", 3, windows(0).size)
+        assertTrue("no window fits", windows(180, bars = 700).isEmpty())
+        for (plans in listOf(windows(5_000), windows(180), windows(12), windows(180, bars = 1_000))) {
+            assertEquals(600, plans.first().testStart)
+            plans.zipWithNext().forEach { (a, b) -> assertEquals("no bar is left out or used twice", a.testEnd + 1, b.testStart) }
+            val lengths = plans.map { it.testEnd - it.testStart + 1 }
+            assertTrue("$lengths", lengths.max() - lengths.min() <= 1 && lengths.min() >= 200)
+            plans.forEach { assertTrue("the gap lies before the window", it.trainEnd + 120 + 1 == it.testStart && it.trainStart >= 0) }
+        }
+        assertEquals(9_999, windows(180).last().testEnd)
+    }
+
+    @Test fun a_fixed_rule_is_tested_in_every_window_whatever_came_before() {
+        val base = ResearchStrategyFactory.baseTrend()
+        val request = WalkForwardOptimizationRequest(variants = listOf(WalkForwardVariant("rule", base)), series = P22TestFixtures.series(Timeframe.H1, 1_400),
+            config = config(inSampleBars = 300, testBars = 60).copy(tradesPerTest = 4), initialEquity = 100_000.0,
+            costs = P22TestFixtures.realisticCosts().copy(commissionPct = 2.0), generatedAtEpochMs = P22TestFixtures.AS_OF, minValidationShare = 0.5)
+        val old = WalkForwardOptimizer.run(request).ratioReports.single()
+        assertEquals("the check before a window throws every window away", 0, old.evaluatedTestWindows)
+        val now = WalkForwardOptimizer.run(request.copy(fixedRule = true)).ratioReports.single()
+        assertEquals(WalkForwardOptimizer.plans(request.copy(fixedRule = true), 0.7).map { it.testStart to it.testEnd }, now.folds.map { it.plan.testStart to it.plan.testEnd })
+        assertTrue(now.folds.all { it.testReport != null && it.validationReport == null && it.testEvaluations == 1 })
+        assertEquals(now.folds.size, now.evaluatedTestWindows)
+        assertEquals("a rule that only pays costs loses in sight", WalkForwardVerdict.REJECTED, now.verdict)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) { request.copy(fixedRule = true, variants = request.variants + WalkForwardVariant("other", base)) }
+    }
+
     @Test fun a_candidate_that_loses_before_the_test_windows_is_not_told_to_find_more_data() {
         val base = ResearchStrategyFactory.baseTrend()
         fun reason(costs: Double, minTrades: Int) = WalkForwardOptimizer.run(WalkForwardOptimizationRequest(

@@ -18,6 +18,8 @@ import com.fot.core.autonomous.stats.WfoConsistencyResult
 
 import com.fot.core.model.Timeframe
 import com.fot.core.strategy.model.StrategyDefinition
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import java.util.Locale
 import kotlin.math.sqrt
@@ -40,8 +42,14 @@ data class WalkForwardConfig(
     val maxDrawdownConstraintPct: Double? = null,
     val monteCarloRuns: Int = 100,
     val monteCarloSeed: Long = 20261216L,
+    /**
+     * For a rule whose numbers are fixed: the test windows become as long as this many of its trades need, and never shorter
+     * than [testBars]. Null keeps every window at [testBars].
+     */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val tradesPerTest: Int? = null,
 ) {
     init {
+        require(tradesPerTest == null || tradesPerTest > 0) { "tradesPerTest must be positive" }
         require(inSampleBars >= 4) { "inSampleBars must be >= 4" }
         require(testBars >= 2) { "testBars must be >= 2" }
         require(stepBars == null || stepBars > 0) { "stepBars must be positive" }
@@ -117,6 +125,26 @@ object WalkForwardPlanner {
         }
         return folds
     }
+
+    /**
+     * Windows for a rule whose numbers are fixed before the run. Training chooses nothing then, so the bars before a window are
+     * only compared with it: the training slice holds them up to [gap] bars before the window, and the validation slice is that
+     * gap. With [WalkForwardConfig.tradesPerTest] every bar after the first block belongs to exactly one window, all windows
+     * are equally long, and their number follows from [trades], the trades of the rule in all bars.
+     */
+    fun fixedRule(totalBars: Int, config: WalkForwardConfig, ratio: Double, gap: Int, trades: Int): List<FoldPlan> {
+        val wanted = config.tradesPerTest ?: return plan(totalBars, config, ratio).map { it.before(it.trainStart, gap) }
+        val span = totalBars - config.inSampleBars
+        val most = span / config.testBars
+        if (most < 1) return emptyList()
+        val count = (trades.toLong() * span / totalBars / wanted).toInt().coerceIn(minOf(config.minEvaluatedWindows, most), most)
+        fun start(w: Int) = config.inSampleBars + (span.toLong() * w / count).toInt()
+        return List(count) { w ->
+            FoldPlan(w, config.mode, ratio, 0, 0, 0, 0, start(w), start(w + 1) - 1).before((start(w) - gap - span / count).coerceAtLeast(0), gap)
+        }
+    }
+
+    private fun FoldPlan.before(from: Int, gap: Int) = copy(trainStart = from, trainEnd = testStart - 1 - gap, validationStart = testStart - gap, validationEnd = testStart - 1)
 }
 
 /** One train/test fold with inclusive indices (no validation slice). */
@@ -278,7 +306,14 @@ data class WalkForwardOptimizationRequest(
      */
     val minValidationShare: Double? = null,
     val workspace: SeriesWorkspace? = null,
-)
+    /**
+     * The numbers of the only variant are fixed before the run. Training then chooses nothing, and a validation could only
+     * throw away windows, so every window is tested and counts. See [WalkForwardPlanner.fixedRule].
+     */
+    val fixedRule: Boolean = false,
+) {
+    init { require(!fixedRule || variants.size == 1) { "A fixed rule is one variant." } }
+}
 
 data class WalkForwardOptimizationReport(
     val symbol: String,
@@ -401,24 +436,35 @@ object WalkForwardOptimizer {
         )
     }
 
+    /** The run of a variant over the whole series, without windows. */
+    private fun whole(request: WalkForwardOptimizationRequest, variant: WalkForwardVariant) = BacktestLabEngine.run(
+        BacktestLabRequest(
+            strategy = variant.definition,
+            series = request.series,
+            initialEquity = request.initialEquity,
+            costs = request.costs,
+            warmUpBars = request.config.warmUpBars,
+            positionManagement = request.positionManagement,
+            generatedAtEpochMs = request.generatedAtEpochMs,
+            provenance = request.provenance,
+            signalModel = request.signalModel,
+            workspace = request.workspace,
+        ),
+    )
+
+    /** The windows that [run] uses, before a purge. */
+    fun plans(request: WalkForwardOptimizationRequest, ratio: Double): List<FoldPlan> {
+        val bars = request.series.candles.size
+        if (!request.fixedRule) return WalkForwardPlanner.plan(bars, request.config, ratio)
+        val gap = PurgedSplits.forHolding(request.positionManagement.maxBarsInTrade, request.statPolicy)
+        // Only how often the rule trades decides about the windows, never how well.
+        val trades = if (request.config.tradesPerTest == null) 0 else ResearchProbe.quietly { whole(request, request.variants.single()).trades.size }
+        return WalkForwardPlanner.fixedRule(bars, request.config, ratio, gap.purgeBars + gap.embargoBars, trades)
+    }
+
     /** CSCV matrix: per-bar equity returns of every variant over the whole series (V5 R02). */
     private fun pbo(request: WalkForwardOptimizationRequest): PboResult {
-        val curves = (request.variants + request.comparison).map { variant ->
-            BacktestLabEngine.run(
-                BacktestLabRequest(
-                    strategy = variant.definition,
-                    series = request.series,
-                    initialEquity = request.initialEquity,
-                    costs = request.costs,
-                    warmUpBars = request.config.warmUpBars,
-                    positionManagement = request.positionManagement,
-                    generatedAtEpochMs = request.generatedAtEpochMs,
-                    provenance = request.provenance,
-                    signalModel = request.signalModel,
-                    workspace = request.workspace,
-                ),
-            ).equityCurve
-        }
+        val curves = (request.variants + request.comparison).map { whole(request, it).equityCurve }
         val rows = (curves.minOfOrNull { it.size } ?: 0) - 1
         val matrix = Array(rows.coerceAtLeast(0)) { r ->
             DoubleArray(curves.size) { c -> val prev = curves[c][r]; if (prev > 0.0) curves[c][r + 1] / prev - 1.0 else Double.NaN }
@@ -441,8 +487,8 @@ object WalkForwardOptimizer {
         val config = request.config
         val series = request.series
         val variants = request.variants
-        val ratioLabel = "${(ratio * 100).toInt()}% train / ${100 - (ratio * 100).toInt()}% validation"
-        val plans = WalkForwardPlanner.plan(series.candles.size, config, ratio)
+        val ratioLabel = if (request.fixedRule) "Fixed rule" else "${(ratio * 100).toInt()}% train / ${100 - (ratio * 100).toInt()}% validation"
+        val plans = plans(request, ratio)
 
         fun slice(start: Int, end: Int, strategy: StrategyDefinition): BacktestLabReport {
             val base = BacktestLabRequest(
@@ -464,10 +510,10 @@ object WalkForwardOptimizer {
 
         val policy = request.statPolicy
         val purgeRule = PurgedSplits.forHolding(request.positionManagement.maxBarsInTrade, policy)
-        val purgedFolds = plans.map { PurgedSplits.apply(it, purgeRule, policy) }
+        val purgedFolds = plans.map { if (request.fixedRule) PurgedSplits.fixedRule(it, policy) else PurgedSplits.apply(it, purgeRule, policy) }
 
         val folds = ArrayList<WalkForwardFoldResult>()
-        val live = LiveWindows(series.candles, purgedFolds.size, ratioLabel)
+        val live = LiveWindows(series.candles, purgedFolds.size, ratioLabel.takeUnless { request.fixedRule })
         for (purgedFold in purgedFolds) {
             val plan = purgedFold.purged
             folds.lastOrNull()?.let(live::finished)
@@ -488,12 +534,20 @@ object WalkForwardOptimizer {
                 continue
             }
             live.started(plan, variants.size)
+            if (request.fixedRule) live.frozen(plan, variants.single().label, null)
             val trainReports = LinkedHashMap<String, BacktestLabReport>()
             val trainScores = LinkedHashMap<String, Double?>()
             for (variant in variants) {
                 val report = ResearchProbe.quietly { slice(plan.trainStart, plan.trainEnd, variant.definition) }
                 trainReports[variant.label] = report
                 trainScores[variant.label] = RiskAdjustedObjective.score(report.metrics, config.minTrades, config.maxDrawdownConstraintPct)
+            }
+            if (request.fixedRule) {
+                val rule = variants.single()
+                folds.add(WalkForwardFoldResult(plan, trainReports, trainScores, rule.label, validationReport = null, validationPassed = true,
+                    validationReason = "The numbers of the rule were fixed before the test, so this window counts.",
+                    testReport = slice(plan.testStart, plan.testEnd, rule.definition), testEvaluations = 1))
+                continue
             }
             var selected: WalkForwardVariant? = null
             var bestScore = Double.NEGATIVE_INFINITY
@@ -626,7 +680,7 @@ object WalkForwardOptimizer {
             )
         }
 
-        val diagnostics = buildDiagnostics(folds, variants, config)
+        val diagnostics = buildDiagnostics(folds, variants, config, request.fixedRule)
         val monteCarlo = MonteCarloEngine.simulate(testTrades, config.monteCarloRuns, config.monteCarloSeed)
         val oosR = testTrades.map { it.rMultiple }.filter { it.isFinite() }.toDoubleArray()
         val stationaryMonteCarlo = BlockBootstrap.run(oosR, config.monteCarloRuns, config.monteCarloSeed, policy)
@@ -664,7 +718,10 @@ object WalkForwardOptimizer {
         if (diagnostics.overfitWarning) reasons.add("Overfitting warning: " + diagnostics.notes.joinToString(" "))
         val share = request.minValidationShare
         val passed = folds.count { it.validationPassed }
-        if (share != null) {
+        if (request.fixedRule) {
+            val left = folds.count { it.testReport == null }
+            if (left > 0) reasons.add("$left of ${folds.size} windows could not be tested.")
+        } else if (share != null) {
             if (folds.isNotEmpty() && passed < share * folds.size) reasons.add("Only $passed of ${folds.size} folds passed the frozen-candidate validation.")
         } else if (folds.any { it.validationReport != null && !it.validationPassed }) {
             reasons.add("${folds.count { it.validationReport != null && !it.validationPassed }} fold(s) failed frozen-candidate validation and were not tested.")
@@ -714,6 +771,7 @@ object WalkForwardOptimizer {
         folds: List<WalkForwardFoldResult>,
         variants: List<WalkForwardVariant>,
         config: WalkForwardConfig,
+        fixedRule: Boolean,
     ): WalkForwardDiagnostics {
         val selections = folds.mapNotNull { it.selectedVariant }.groupingBy { it }.eachCount()
         val totalSelections = selections.values.sum()
@@ -735,7 +793,9 @@ object WalkForwardOptimizer {
         val selectedTrainScores = folds.mapNotNull { f -> f.selectedVariant?.let { f.trainScores[it] } }
         val valScores = folds.mapNotNull { f -> f.validationReport?.let { RiskAdjustedObjective.score(it.metrics, config.minTrades, config.maxDrawdownConstraintPct) } }
         val testScores = folds.mapNotNull { f -> f.testReport?.let { RiskAdjustedObjective.score(it.metrics, 1, null) } }
-        val trainReturns = folds.mapNotNull { f -> f.selectedVariant?.let { f.trainReports[it]?.metrics?.totalReturnPct } }
+        // A longer slice earns more with the same rule, so the return of a fixed rule is compared for the same number of bars.
+        fun sameLength(f: FoldPlan) = if (fixedRule) (f.testEnd - f.testStart + 1.0) / (f.trainEnd - f.trainStart + 1) else 1.0
+        val trainReturns = folds.mapNotNull { f -> f.selectedVariant?.let { f.trainReports[it]?.metrics?.totalReturnPct }?.let { it * sameLength(f.plan) } }
         val testReturns = folds.mapNotNull { it.testReport?.metrics?.totalReturnPct }
         val trainDd = folds.mapNotNull { f -> f.selectedVariant?.let { f.trainReports[it]?.metrics?.maxDrawdownPct } }
         val testDd = folds.mapNotNull { it.testReport?.metrics?.maxDrawdownPct }

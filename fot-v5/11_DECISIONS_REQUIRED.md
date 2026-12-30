@@ -291,6 +291,15 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Choices of this work, open to change:** 14 nights and 40 rules on a new permission card; $3 for the AI when a paid model is set up, otherwise 0; one campaign at a time; BTC, ETH and gold on 1H and 4H.
 - **Limits:** no paid model and no phone was tried with it. It may find nothing for months, and it says so.
 
+### V5-DEC-30 — A judge that can see: every window of a fixed rule counts, and every "no" says which kind it is
+
+- **Status:** **DECIDED** — 2026-12-30, by the owner: "yes" to repairing the judge and to keeping the measurement of what it can see as a standing check.
+- **Reason:** on made-up prices with a real effect the full test never accepted a rule that trades seldom, up to +0.85 R a trade. It threw most of the trades away before it counted them.
+- **Effect:** new plans use design 4. All windows of a rule whose numbers are fixed count, and a window is long enough for 10 of its trades. A rule is rejected only when an edge of 0.10 R a trade is no longer likely; otherwise the result says that the test could not tell.
+- **What does not change:** the gates and their limits, the count of all tries, the untouched bars at the end, the watch on new prices. Plans of older designs keep their windows, hash and record.
+- **The price:** on prices where an effect only pays its costs, 4 of 180 rules were accepted. Whole campaigns on prices of chance: 0 of 308 rules, in 36 campaigns with 288 hypotheses. Numbers: `fot-qx/integration/PHASE09_VALIDATION_DESIGN.md`.
+- **Standing check:** `JudgePowerTest` fails when a planted effect is not found any more, or when something is found where nothing is.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |
