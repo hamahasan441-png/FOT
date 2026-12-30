@@ -977,3 +977,23 @@ Repeat the lookup with a refreshed accessibility cache on API 34+ and consider
 the single visible scrolling viewport of the FOT shell when Compose omits its
 content tag. The only allowed first-market action is still the explicit demo.
 Diagnostic output consists of test tags and geometry on the isolated emulator.
+
+## 2026-12-30 • Synthetic Android research in airplane mode and covered chart semantics
+
+[QX on Android 15](https://github.com/hamahasan441-png/FOT/actions/runs/52708564699/job/163124878483)
+passed at `03bc47fb`. Eight successful instrumented runs, including three fresh
+processes in airplane mode, verified the synthetic level study and Sorani evidence
+lookup. Startup, font scale, force-stop and restore also passed. See the [Sorani
+report](OMEGA_DELIVERY_CKB.md) for phase timings and memory. All eight optional
+JVM checks passed in isolation after the ranking change, including 8.18 ms for
+10,000 claims and 4,927.81 ms for one million bars. Local lint reported zero
+errors, 51 warnings and 28 hints across nine modules.
+
+[The Pixel 6 hierarchy](https://github.com/hamahasan441-png/FOT/actions/runs/52709783196/job/163128905207)
+at `fe22c4a5` showed the synthetic terminal and the spoken reading layer.
+Its full-size transparent surface was a sibling of the chart drawing surface.
+Android excluded the covered chart node from the accessibility tree. Move the
+spoken description, chart tag and keyboard focus to the pane that owns the
+layers. Keep drawings, gestures and layer-specific accessibility actions intact.
+ReadingUiTest now checks this hierarchy. Repeat both Pixel 6 journeys and check
+the new build and keyboard navigation before reporting device success.

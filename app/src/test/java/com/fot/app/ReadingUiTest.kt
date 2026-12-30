@@ -6,8 +6,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -112,6 +115,9 @@ class ReadingUiTest {
         assertTrue("a change of the mode calculates nothing", t.readingOf()!!.world === smart.world)
         val fan = smart.readings.of(ScenarioEngine)!!.points.size
         assertTrue("the scenarios have their places after the last bar", t.viewportFor(0, t.state.activePane(), bars.size).space >= fan)
+        // A full-size sibling with a spoken description can hide the chart on Android.
+        rule.onNodeWithTag("chart_reading_layer", useUnmergedTree = true)
+            .assert(hasAnyAncestor(hasTestTag("terminal_chart_pane_0")))
         assertTrue(spoken("chart_reading_layer"), "% of the paths" in spoken("chart_reading_layer"))
         assertTrue(spoken("terminal_chart_pane_0"), "show what scenarios expect, not observed prices" in spoken("terminal_chart_pane_0"))
         assertTrue("the chart is the same one", bars === t.candlesFor(0) || bars == t.candlesFor(0))

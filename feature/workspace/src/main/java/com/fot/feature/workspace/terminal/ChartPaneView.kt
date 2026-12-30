@@ -505,11 +505,22 @@ fun FotChartPane(
     )
     LaunchedEffect(series, controller.glides) { frame.motion.reset() }
 
+    // Android removes a covered sibling from the accessibility tree even when the covering
+    // drawing layer is transparent. Describe the pane that owns all layers, so TalkBack can
+    // reach both the chart and the separate actions on readings, answers and live research.
+    val chartSemantics = if (controller.tableMode) Modifier else {
+        val chart = Modifier.testTag("terminal_chart_pane_$paneIndex").semantics { contentDescription = described() }
+        if (!keyboardInput) chart else chart.onKeyEvent { ev ->
+            if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
+            handleChartKey(ev.key, controller, paneIndex, pane, total, viewport.visibleCount)
+        }.focusable()
+    }
     Column(modifier = modifier) {
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .then(chartSemantics)
                 .background(colors.canvas)
                 .border(1.dp, if (isActive) colors.primary.copy(alpha = 0.7f) else colors.borderSubtle, RoundedCornerShape(4.dp)),
         ) {
@@ -521,8 +532,6 @@ fun FotChartPane(
                         .fillMaxSize()
                         // A layer of its own: the lights above the chart move without drawing the bars again.
                         .graphicsLayer()
-                        .testTag("terminal_chart_pane_$paneIndex")
-                        .semantics { contentDescription = described() }
                         .onSizeChanged { frame.size = it; plotWidthPx = (it.width - gutters.axisWidth).coerceAtLeast(1f) }
                         .pointerInput(paneIndex) { detectTapGestures { tap -> onTap(tap) } }
                         .pointerInput(paneIndex) { detectChartMoves(touched = { hand.touched() }, moved = { centre, right, zoom -> hand.moved(centre, right, zoom) }, left = { hand.left(it) }) }
@@ -543,11 +552,6 @@ fun FotChartPane(
                                             }
                                         }
                                     }
-                                    .onKeyEvent { ev ->
-                                        if (ev.type != KeyEventType.KeyDown) return@onKeyEvent false
-                                        handleChartKey(ev.key, controller, paneIndex, pane, total, viewport.visibleCount)
-                                    }
-                                    .focusable()
                             } else {
                                 Modifier
                             },
