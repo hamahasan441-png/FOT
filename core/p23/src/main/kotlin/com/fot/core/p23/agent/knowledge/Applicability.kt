@@ -13,6 +13,7 @@ import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.marketdata.DataFeedMode
 import com.fot.core.p23.marketdata.DataQualityState
 import kotlinx.serialization.Serializable
+import java.util.PriorityQueue
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -170,7 +171,23 @@ object ContextSimilarity {
         return RegimeVocabulary.fromAdxEma(stored.trim().uppercase()).takeIf { it != RegimeLabel.UNKNOWN }
     }
 
-    fun parts(context: MarketContextFingerprint, claim: Claim): Map<String, Double> {
+    private data class Parts(
+        val instrument: Double, val timeframe: Double, val regime: Double, val volatility: Double, val session: Double,
+    ) {
+        fun asMap(): Map<String, Double> = linkedMapOf(
+            "instrument" to instrument, "timeframe" to timeframe, "regime" to regime,
+            "volatility" to volatility, "session" to session,
+        )
+
+        fun score(): Double {
+            val raw = WEIGHTS.getValue("instrument") * instrument + WEIGHTS.getValue("timeframe") * timeframe +
+                WEIGHTS.getValue("regime") * regime + WEIGHTS.getValue("volatility") * volatility +
+                WEIGHTS.getValue("session") * session
+            return Math.round(raw.coerceIn(0.0, 1.0) * 10_000.0) / 10_000.0
+        }
+    }
+
+    private fun measure(context: MarketContextFingerprint, claim: Claim): Parts {
         val instrument = when {
             claim.instrument.isNotBlank() && claim.instrument.equals(context.instrument, ignoreCase = true) -> 1.0
             claim.assetClass != AssetClass.UNKNOWN && claim.assetClass == context.assetClass -> 0.5
@@ -193,15 +210,17 @@ object ContextSimilarity {
             (1.0 - distance / VOLATILITY_FALLOFF_POINTS).coerceIn(0.0, 1.0)
         }
         val session = if (context.session != null && context.session.uppercase() in claim.sessions) 1.0 else 0.0
-        return linkedMapOf("instrument" to instrument, "timeframe" to timeframe, "regime" to regime, "volatility" to volatility, "session" to session)
+        return Parts(instrument, timeframe, regime, volatility, session)
     }
 
-    fun score(parts: Map<String, Double>): Double {
-        val raw = WEIGHTS.entries.sumOf { (k, w) -> w * (parts[k] ?: 0.0) }
-        return Math.round(raw.coerceIn(0.0, 1.0) * 10_000.0) / 10_000.0
-    }
+    fun parts(context: MarketContextFingerprint, claim: Claim): Map<String, Double> = measure(context, claim).asMap()
 
-    fun of(context: MarketContextFingerprint, entry: ResearchMemoryEntry): Double = score(parts(context, claimOf(entry)))
+    fun score(parts: Map<String, Double>): Double = Parts(
+        parts["instrument"] ?: 0.0, parts["timeframe"] ?: 0.0, parts["regime"] ?: 0.0,
+        parts["volatility"] ?: 0.0, parts["session"] ?: 0.0,
+    ).score()
+
+    fun of(context: MarketContextFingerprint, entry: ResearchMemoryEntry): Double = measure(context, claimOf(entry)).score()
 }
 
 /** Out-of-distribution test: the context lies outside the claim's recorded evidence range. */
@@ -249,25 +268,36 @@ class LedgerKnowledgeApplicability(
     val policy: ApplicabilityPolicy = ApplicabilityPolicy(),
 ) : KnowledgeApplicabilityService {
 
+    private data class Match(val entry: ResearchMemoryEntry, val score: Double)
+
+    private val bestFirst = compareByDescending<Match> { it.score }
+        .thenByDescending { it.entry.tier!!.level }
+        .thenBy { it.entry.id }
+
     override fun applicable(context: MarketContextFingerprint, limit: Int): List<ApplicableKnowledge> {
         val n = limit.coerceIn(1, policy.maxLimit)
         val qualityFlagged = context.dataQuality != DataQualityState.VALID && context.dataQuality != DataQualityState.SYNTHETIC
         val synthetic = context.feedMode == DataFeedMode.SYNTHETIC || context.dataQuality == DataQualityState.SYNTHETIC
-        val scored = ArrayList<Pair<ResearchMemoryEntry, Map<String, Double>>>()
+        // Keep only the best n explanations. The lowest ranked entry sits at the head,
+        // including tier and stable ID tie-breakers when a score is equal at the cutoff.
+        val best = PriorityQueue(bestFirst.reversed())
         for (e in store.all()) {
             val tier = e.tier ?: continue
             // T4–T6 only: T1–T3 are not validated knowledge and T7 is an observation, not a claim tier.
             if (tier.level < KnowledgeTier.T4_BACKTEST_RESULT.level || tier == KnowledgeTier.T7_LIVE_OBSERVATION) continue
             if (e.isInvalidated) continue
-            val parts = ContextSimilarity.parts(context, ContextSimilarity.claimOf(e))
-            if (ContextSimilarity.score(parts) <= 0.0) continue
-            scored.add(e to parts)
+            val score = ContextSimilarity.of(context, e)
+            if (score <= 0.0) continue
+            val candidate = Match(e, score)
+            if (best.size == n) {
+                if (bestFirst.compare(candidate, best.element()) >= 0) continue
+                best.remove()
+            }
+            best.add(candidate)
         }
-        val ranked = scored
-            .map { (e, parts) -> Triple(e, parts, ContextSimilarity.score(parts)) }
-            .sortedWith(compareByDescending<Triple<ResearchMemoryEntry, Map<String, Double>, Double>> { it.third }.thenByDescending { it.first.tier!!.level }.thenBy { it.first.id })
-            .take(n)
-        return ranked.map { (e, parts, score) ->
+        return best.sortedWith(bestFirst).map { (e, score) ->
+            // Build the labelled parts map only for entries that will be displayed.
+            val parts = ContextSimilarity.parts(context, ContextSimilarity.claimOf(e))
             val ood = OutOfDistribution.check(context, e)
             val reasons = ArrayList(ood.reasons)
             if (qualityFlagged) reasons.add("Data quality ${context.dataQuality.label}: ${ContextSimilarity.LABEL} computed but flagged.")

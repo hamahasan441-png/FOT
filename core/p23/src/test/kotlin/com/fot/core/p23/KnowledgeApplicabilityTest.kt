@@ -92,6 +92,29 @@ class KnowledgeApplicabilityTest {
     }
 
     @Test
+    fun boundedRankingMatchesFullSortAtTiesAndLimitEdges() {
+        val f = fixture()
+        val claims = List(133) { i ->
+            val tier = if (i % 3 == 0) KnowledgeTier.T5_OOS_VALIDATED else KnowledgeTier.T4_BACKTEST_RESULT
+            f.claim("Rank $i", tier, evidence(volMax = (40 + i % 13).toDouble()))
+        }
+        val context = ctx()
+        val sorted = claims.sortedWith(
+            compareByDescending<ResearchMemoryEntry> { ContextSimilarity.of(context, it) }
+                .thenByDescending { it.tier!!.level }.thenBy { it.id },
+        )
+        for (limit in listOf(-1, 1, 7, 23, 100, Int.MAX_VALUE)) {
+            val result = f.service.applicable(context, limit)
+            val expected = sorted.take(limit.coerceIn(1, f.service.policy.maxLimit))
+            assertEquals(expected.map { it.id }, result.map { it.claimId })
+            expected.zip(result).forEach { (entry, match) ->
+                assertEquals(ContextSimilarity.parts(context, ContextSimilarity.claimOf(entry)), match.similarityParts)
+                assertEquals(ContextSimilarity.of(context, entry), match.similarity, 0.0)
+            }
+        }
+    }
+
+    @Test
     fun similarityIsDeterministicDocumentedAndBounded() {
         val f = fixture()
         val full = f.claim("Full match", KnowledgeTier.T5_OOS_VALIDATED, evidence())

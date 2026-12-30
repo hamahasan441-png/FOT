@@ -956,3 +956,15 @@ Check both instrumentation result sets on a clean Pixel 6 API 35 emulator.
 The latest successful [persistence and restore run](https://github.com/hamahasan441-png/FOT/actions/runs/52666991113)
 used app sources at `d287588d`. Local JVM opt-in checks found two budget overruns
 for knowledge ranking and catalog resolution. Check both again in isolation.
+
+## 2026-12-30 • Bounded knowledge ranking and a new offline Android test
+
+After an opt-in R06 median of 24.92 ms, retain the best matches in a bounded queue.
+Score each eligible row once. Build explanation maps only for selected rows.
+The isolated Kotlin/JUnit run passed the functional cases, including full-sort
+parity on 133 claims with ties and limits from −1 through Int.MAX_VALUE. The
+20 ms benchmark still needs a quiet rerun with the other seven opt-in cases.
+The new QX device check requires airplane mode and a synthetic XAUUSD M5 file.
+Three Android processes exercise proposal and owner start, a durable pause,
+resume with the same choices, and evidence retrieval in Sorani after another
+restart. Android results must come from the workflow, independently of JVM tests.
