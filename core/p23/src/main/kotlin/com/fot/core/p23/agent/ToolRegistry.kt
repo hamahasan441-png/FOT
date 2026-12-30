@@ -63,6 +63,8 @@ data class ToolResourceLimits(
     val maxInputBytes: Int = 8_192,
     val maxBars: Int = 5_000,
     val maxRecords: Int = 500,
+    /** Applies to UTF-8 bytes after canonical JSON escaping, independently of the field count. */
+    val maxOutputBytes: Int = 512 * 1_024,
 )
 
 @Serializable
@@ -94,6 +96,8 @@ data class AgentToolCall(
     val requestedAtMs: Long = 0L,
     /** Who chose the call when it was not the owner. It is shown and gives no permission. */
     val requestedBy: String = "",
+    /** Host-supplied correlation. It is not a field in a tool schema and grants no permission. */
+    val taskId: String = "",
 )
 
 @Serializable
@@ -432,14 +436,12 @@ class AgentToolRegistry(
     private val retried = AtomicLong(0L)
     private val maxObservedDurationMs = AtomicLong(0L)
 
-    /**
-     * Tool bodies currently executing on a worker. Counted here rather than read from
-     * [ThreadPoolExecutor.getActiveCount], which also counts a pre-started worker whose thread has
-     * not yet run (its lock state starts at -1), so an idle registry could report active work.
-     */
+    /** Count executing bodies only. Pool bookkeeping can include workers still starting. */
     private val executing = AtomicInteger(0)
 
-    /** Bounded worker pool: a fixed thread count plus a bounded queue, never an unbounded cache. */
+    /** Browsing descriptors and rejecting calls need no worker. An unused registry must
+     * not keep native stacks alive after its controller goes away. Keep the concurrency
+     * and queue limits even when a timed-out executor ignores its cancellation. */
     private val pool = ThreadPoolExecutor(
         maxConcurrency,
         maxConcurrency,
@@ -450,7 +452,7 @@ class AgentToolRegistry(
             Thread(runnable, "fot-tool-${workerIds.getAndIncrement()}").apply { isDaemon = true }
         },
         ThreadPoolExecutor.AbortPolicy(),
-    ).apply { prestartAllCoreThreads() }
+    ).apply { allowCoreThreadTimeOut(true) }
 
     init {
         require(maxConcurrency > 0) { "Tool registry concurrency must be positive." }
@@ -566,10 +568,10 @@ class AgentToolRegistry(
         if (descriptor.requiredPermission !in context.permissions) {
             return fail("PERMISSION_DENIED", "Agent '${call.agentId}' lacks ${descriptor.requiredPermission.name} for ${descriptor.name}.", category = "AUTHORIZATION")
         }
-        val validationError = validateInput(descriptor, call.input)
+        val validationError = ToolSchema.problem(descriptor, call.input)
         if (validationError != null) return fail("INVALID_INPUT", validationError, category = "VALIDATION")
         val effectiveMaxBars = minOf(descriptor.resourceLimits.maxBars, context.maxBars ?: descriptor.resourceLimits.maxBars)
-        if (call.requestedBars > effectiveMaxBars) {
+        if (call.requestedBars < 0 || call.requestedBars > effectiveMaxBars) {
             return fail("RESOURCE_LIMIT_BARS", "Requested ${call.requestedBars} bars exceeds limit $effectiveMaxBars.", category = "RESOURCE_LIMIT")
         }
         if (context.dataSources.isNotEmpty() && descriptor.supportedDataSources.isNotEmpty() && context.dataSources.intersect(descriptor.supportedDataSources.toSet()).isEmpty()) {
@@ -601,14 +603,15 @@ class AgentToolRegistry(
         val cancellation = context.cancellation ?: ToolCancellation()
         val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(descriptor.timeoutMs)
         val started = System.nanoTime()
-        val maxAttempts = 1 + if (descriptor.idempotent && descriptor.sideEffect == "NONE") descriptor.maxRetries else 0
+        val safe = descriptor.idempotent && descriptor.sideEffect == "NONE"
+        val maxAttempts = 1 + if (safe) descriptor.maxRetries.coerceIn(0, 5) else 0
         var attempt = 1
         while (true) {
             val remainingNanos = deadlineNanos - System.nanoTime()
             if (attempt > 1 && remainingNanos <= 0L) {
                 timedOut.incrementAndGet()
                 val duration = elapsedMs(started)
-                return fail("TIMEOUT", "Tool ${descriptor.name} exceeded bounded timeout ${descriptor.timeoutMs} ms; output discarded.", duration, "TIMEOUT", true, attempt)
+                return fail("TIMEOUT", "Tool ${descriptor.name} exceeded bounded timeout ${descriptor.timeoutMs} ms; output discarded.", duration, "TIMEOUT", safe, attempt)
             }
             if (cancellation.isCancelled) {
                 cancelled.incrementAndGet()
@@ -629,7 +632,7 @@ class AgentToolRegistry(
                 }
             } catch (rejected: RejectedExecutionException) {
                 saturated.incrementAndGet()
-                return fail("SATURATED", "Tool ${descriptor.name} rejected: bounded tool executor is saturated.", elapsedMs(started), "SATURATION", true, attempt)
+                return fail("SATURATED", "Tool ${descriptor.name} rejected: bounded tool executor is saturated.", elapsedMs(started), "SATURATION", safe, attempt)
             }
             val outcome = awaitOutcome(future, cancellation, deadlineNanos)
             when (outcome) {
@@ -643,6 +646,9 @@ class AgentToolRegistry(
                     if (output.size > descriptor.resourceLimits.maxRecords) {
                         return fail("RESOURCE_LIMIT_OUTPUT", "Tool output exceeded ${descriptor.resourceLimits.maxRecords} records.", durationMs, "RESOURCE_LIMIT", false, attempt)
                     }
+                    if (BoundedCanonicalJson.encodeSortedStringMap(output, descriptor.resourceLimits.maxOutputBytes) !is BoundedInputEncoding.Accepted) {
+                        return fail("RESOURCE_LIMIT_OUTPUT", "Tool output exceeded ${descriptor.resourceLimits.maxOutputBytes} bytes or could not be encoded.", durationMs, "RESOURCE_LIMIT", false, attempt)
+                    }
                     val auditId = record(call, descriptor, descriptor.requiredPermission.name, "SUCCESS", inputHash, durationMs, at, "sideEffect=${descriptor.sideEffect}; attempts=$attempt", traceId, attempt, "")
                     succeeded.incrementAndGet()
                     return ToolResult.Success(descriptor.name, call.agentId, auditId, output, descriptor.simulationOnly, descriptor.sideEffect, traceId, attempt)
@@ -653,7 +659,7 @@ class AgentToolRegistry(
                     cancellation.cancel()
                     future.cancel(true)
                     timedOut.incrementAndGet()
-                    return fail("TIMEOUT", "Tool ${descriptor.name} exceeded bounded timeout ${descriptor.timeoutMs} ms; output discarded.", elapsedMs(started), "TIMEOUT", true, attempt)
+                    return fail("TIMEOUT", "Tool ${descriptor.name} exceeded bounded timeout ${descriptor.timeoutMs} ms; output discarded.", elapsedMs(started), "TIMEOUT", safe, attempt)
                 }
                 is AwaitOutcome.Cancelled -> {
                     future.cancel(true)
@@ -672,7 +678,10 @@ class AgentToolRegistry(
                     if (retryable && attempt < maxAttempts && deadlineNanos > System.nanoTime()) {
                         retried.incrementAndGet()
                         attempt += 1
-                        val waitMs = minOf(10L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()).coerceAtLeast(0L))
+                        // Bounded exponential backoff with trace-derived jitter shares the original deadline.
+                        val cap = 10L shl (attempt - 2)
+                        val jitter = Math.floorMod((traceId.hashCode() xor attempt).toLong(), cap / 2 + 1)
+                        val waitMs = minOf(cap / 2 + jitter, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()).coerceAtLeast(0L))
                         if (waitMs > 0L) {
                             try {
                                 Thread.sleep(waitMs)
@@ -744,7 +753,11 @@ class AgentToolRegistry(
         return auditId
     }
 
-    private fun validateInput(descriptor: ToolDescriptor, input: Map<String, String>): String? {
+}
+
+/** One input schema at registration, workflow validation and execution. */
+internal object ToolSchema {
+    fun problem(descriptor: ToolDescriptor, input: Map<String, String>): String? {
         val fields = descriptor.inputFields.associateBy { it.name }
         val unknown = input.keys.filter { it !in fields }
         if (unknown.isNotEmpty()) return "Unknown input field(s): ${unknown.joinToString()}."

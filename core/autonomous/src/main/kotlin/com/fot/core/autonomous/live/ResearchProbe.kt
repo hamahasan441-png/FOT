@@ -82,8 +82,7 @@ class ResearchProbe private constructor(
         private var peak = startEquity
         private var drawdown = 0.0
         private var said = 0L
-        private var owed = 0L
-        private var heldHere = 0L
+        private val hold = barPacer(bars)
 
         init {
             emit(ResearchEventKind.BACKTEST_STARTED, id, candles[first].openTimeEpochMs, candles[last].openTimeEpochMs, text = name,
@@ -113,8 +112,15 @@ class ResearchProbe private constructor(
         fun done(status: String, trades: Int, equity: Double) = emit(ResearchEventKind.BACKTEST_COMPLETED, id, candles[first].openTimeEpochMs, candles[last].openTimeEpochMs, text = status,
             values = mapOf("trades" to trades.toDouble(), "equity" to equity, "returnPct" to (equity / startEquity - 1) * 100, "drawdownPct" to drawdown, "tests" to tests.toDouble()))
 
-        /** Gives the eye time for this bar. The values of the engine do not depend on it. */
-        private fun hold() {
+    }
+
+    /** The same frame budget applies to bar and quote replay. Call once per observed bar,
+     * never once per tick. The engine's clock excludes time spent waiting for the viewer. */
+    fun barPacer(bars: Int): () -> Unit {
+        require(bars > 0)
+        var owed = 0L
+        var heldHere = 0L
+        return fun() {
             val speed = pace?.active ?: return
             if (speed == ResearchPace.TURBO || heldHere >= speed.maxHoldMs * MS || shared.heldNanos.get() >= holdLimitMs * MS || !running()) return
             owed += minOf(1_000L * MS / speed.barsPerSecond, speed.maxHoldMs * MS / bars)

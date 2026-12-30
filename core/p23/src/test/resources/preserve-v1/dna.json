@@ -1,0 +1,1 @@
+{"schemaVersion":1,"writtenAtEpochMs":1672531200000,"payloadSha256":"eeb1d96c3c1a510a0d08656444d261c7a6c07a96c54762d533ab96b7bb52cf81","payload":{"sides":"LONG","trigger":{"kind":"SWEEP","values":[20.0]},"states":[],"structureBars":0,"stopAtr":1.5,"targetR":2.0,"maxBars":40}}

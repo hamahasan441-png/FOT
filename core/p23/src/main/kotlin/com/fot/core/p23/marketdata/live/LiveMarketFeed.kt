@@ -40,6 +40,7 @@ data class LiveSeriesState(
     val ask: Double? = null,
     /** The running bar while the connection works. It can still change, so it never becomes one of the bars of [snapshot]. */
     val forming: Candle? = null,
+    val bankHealth: BankFeedHealth? = null,
 )
 
 /**
@@ -154,6 +155,10 @@ class LiveMarketFeed(
         private var lastPrice: Double? = null
         private var offer: Pair<Double?, Double?> = null to null
         private var forming: Candle? = null
+        private val bank = LiveSources.isJForex(id.instrument)
+        private var gaps = if (bank) BankGapCheck(id) else null
+        private var health: BankFeedHealth? = null
+        private var checkGapNext = false
         private var late = 0
         var nextAtMs = Long.MIN_VALUE
         var problem: String? = null
@@ -191,12 +196,31 @@ class LiveMarketFeed(
             }
         }
 
+        // Each repair consumes its own rate-limited slot. Alternate with live polls even after long breaks.
+        private fun checkGap(check: BankGapCheck, request: HistoryRequest): LiveSeriesState {
+            checkGapNext = false
+            val got = provider.bars(request)
+            if (got is ProviderResult.Failure) return fail(got)
+            val bars = (got as ProviderResult.Success).value.closed
+            val range = request.sinceEpochMs!! until request.asOfEpochMs!!
+            if (bars.size > request.limit || bars.any { it.openTimeEpochMs !in range || it.openTimeEpochMs % barMs != 0L }) {
+                return fail(ProviderResult.Failure("INVALID_REPAIR", "Dukascopy returned candles outside the requested gap.", true))
+            }
+            val update = pipeline.ingestHistory(id.instrument.id, id.timeframe, bars, provider.exchangeNowMs())
+            if (update.rejected == 0 && update.accepted == bars.size) check.confirmed(request, update.accepted)
+            nextAtMs = localNowMs()
+            return state(update)
+        }
+
         fun refresh(): LiveSeriesState {
-            if (wantsOlder) return older()
+            val check = gaps
+            if (checkGapNext && check != null) check.pending?.let { return checkGap(check, it) }
+            if (wantsOlder && (check == null || check.pending == null && health?.issue(offer.first != null) == null)) return older()
             val now = provider.exchangeNowMs()
             var last = repository.latest(key)?.openTimeEpochMs
             if (last != null && now - (last + barMs) >= LiveSources.MAX_LIMIT * barMs) {
                 repository.clear(key)
+                if (bank) gaps = BankGapCheck(id)
                 olderTries = OLDER_TRIES
                 last = null
             }
@@ -205,10 +229,15 @@ class LiveMarketFeed(
                 limit = if (last == null) historyBars else LiveSources.MAX_LIMIT,
                 sinceEpochMs = last?.plus(barMs),
             )
+            val started = System.nanoTime()
             return when (val got = provider.bars(request)) {
                 is ProviderResult.Failure -> fail(got)
                 is ProviderResult.Success -> {
                     val received = provider.exchangeNowMs()
+                    if (bank) {
+                        val took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+                        health = BankFeedHealth(got.value.offerMs, received, took, 0, 0, 0, null)
+                    }
                     pipeline.connectionManager.onConnected(provider.identity)
                     pipeline.connectionManager.onData(received)
                     val update = pipeline.ingestHistory(id.instrument.id, id.timeframe, got.value.closed, received)
@@ -217,8 +246,11 @@ class LiveMarketFeed(
                     forming = got.value.open
                     problem = null
                     well = true
+                    val result = state(update)
                     schedule(received)
-                    state(update)
+                    checkGapNext = gaps?.pending != null
+                    if (checkGapNext) nextAtMs = localNowMs()
+                    result
                 }
             }
         }
@@ -233,7 +265,8 @@ class LiveMarketFeed(
                 missing -> HEARTBEAT_MS
                 else -> minOf(runningOpen + barMs + BinanceSpotProvider.SETTLE_MS + AFTER_BAR_MS - exchangeNow, if (id in near) minOf(provider.everyMs, NEAR_MS) else provider.everyMs)
             }
-            nextAtMs = localNowMs() + if (!missing && wantsOlder) 0L else wait
+            val canDeepen = !missing && wantsOlder && (!bank || health?.issue(offer.first != null) == null)
+            nextAtMs = localNowMs() + if (canDeepen) 0L else wait
         }
 
         fun fail(failure: ProviderResult.Failure): LiveSeriesState {
@@ -248,6 +281,12 @@ class LiveMarketFeed(
                 nextAtMs = Long.MAX_VALUE
                 if (failure.code == BinanceSpotProvider.NOT_OFFERED) halt = failure
             }
+            if (bank) {
+                clockReadAtMs = null
+                checkGapNext = false
+                health = (health ?: BankFeedHealth(null, provider.exchangeNowMs(), 0, 0, 0, 0, null))
+                    .copy(retryAtMs = nextAtMs.takeIf { it != Long.MAX_VALUE })
+            }
             lastPrice = null
             problem = failure.message
             well = false
@@ -258,6 +297,9 @@ class LiveMarketFeed(
 
         fun disconnect(): LiveSeriesState {
             pipeline.connectionManager.disconnect()
+            health = null
+            checkGapNext = false
+            if (bank) clockReadAtMs = null
             lastPrice = null
             offer = null to null
             forming = null
@@ -283,8 +325,14 @@ class LiveMarketFeed(
             ),
         )
 
-        private fun state(update: PipelineUpdate) =
-            LiveSeriesState(id, SeriesSnapshot.of(update, update.connectionState.label), lastPrice, problem, offer.first, offer.second, forming)
+        private fun state(update: PipelineUpdate): LiveSeriesState {
+            gaps?.let { check ->
+                if (well) check.inspect(update.snapshot)
+                health = health?.copy(pendingBars = check.pending?.limit ?: 0, repairedBars = check.repaired, noBarSlots = check.noBarSlots)
+            }
+            return LiveSeriesState(id, SeriesSnapshot.of(update, update.connectionState.label), lastPrice, problem,
+                offer.first, offer.second, forming, health).checkedBankState()
+        }
     }
 
     companion object {
@@ -381,7 +429,10 @@ data class LiveFeedSettings(
 
 /** `live_feed.json`. An unreadable file leaves live data off. */
 class LiveFeedStore(file: File?) {
-    private val store = file?.let { P23JsonStore(it, LiveFeedSettings.serializer()) }
+    // Older callers supply the containing directory. Never replace it with a settings file.
+    private val store = file?.let {
+        P23JsonStore(if (it.isDirectory) File(it, FILE_NAME) else it, LiveFeedSettings.serializer())
+    }
 
     fun load(): LiveFeedSettings {
         val loaded = (store?.load() as? StoreLoadResult.Loaded)?.value ?: return LiveFeedSettings()

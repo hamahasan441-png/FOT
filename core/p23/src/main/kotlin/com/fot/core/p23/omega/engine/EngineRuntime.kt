@@ -1,5 +1,6 @@
 package com.fot.core.p23.omega.engine
 
+import com.fot.core.model.Candle
 import java.util.concurrent.CopyOnWriteArrayList
 
 /** What goes over the bus. Listeners get typed events and never call each other. */
@@ -28,12 +29,14 @@ object EngineRegistry {
 }
 
 /** The results of all engines at one time. */
-class Readings(val asOfMs: Long, val results: Map<EngineId, EngineResult<*>>, /** How long the last calculation of each engine took. */ val nanos: Map<EngineId, Long> = emptyMap()) {
+class Readings(val asOfMs: Long, val results: Map<EngineId, EngineResult<*>>, /** How long the last calculation of each engine took. */ val nanos: Map<EngineId, Long> = emptyMap(),
+    /** What the found engines with a voice said. */
+    val found: List<Evidence> = emptyList()) {
     fun ready(id: EngineId): EngineResult.Ready<*>? = results[id] as? EngineResult.Ready<*>
     /** The output of [engine], or null when it has none now. */
     @Suppress("UNCHECKED_CAST")
     fun <O : Any> of(engine: OmegaEngine<O>): O? = (results[engine.id] as? EngineResult.Ready<O>)?.output
-    val evidence: List<Evidence> get() = results.values.filterIsInstance<EngineResult.Ready<*>>().flatMap { it.evidence }
+    val evidence: List<Evidence> get() = results.values.filterIsInstance<EngineResult.Ready<*>>().flatMap { it.evidence } + found
 }
 
 /**
@@ -44,10 +47,16 @@ class EngineRuntime(val bus: OmegaBus = OmegaBus(), private val engines: List<Om
     private val kept = HashMap<EngineId, Pair<Any, EngineResult<*>>>()
     private val took = HashMap<EngineId, Long>()
 
+    // A provider can correct an interior bar without changing the last bar or the length.
+    // Compare the bounded snapshot once per read. Each cached engine keeps only a revision token.
+    private var previousBars: List<Candle> = emptyList()
+    private var revision = Any()
+
     /** All that decides the result of an engine. */
     private fun key(e: OmegaEngine<*>, x: EngineInput): Any {
-        val last = x.last
-        val bars = listOf(x.series.feedId, x.series.symbol, x.series.timeframe, x.series.volumeAvailable, x.bars.size, x.bars.firstOrNull()?.openTimeEpochMs, last)
+        val bars = with(x.series) {
+            listOf(revision, feedId, symbol, timeframe, volumeAvailable, volumeSemantics, datasetId, isSynthetic, publicationLagMs)
+        }
         return buildList {
             add(bars)
             if (e.watches.any { it == Need.TRADES || it == Need.SIDES }) add(x.flow?.let { it.asOfMs to it.trades })
@@ -57,11 +66,16 @@ class EngineRuntime(val bus: OmegaBus = OmegaBus(), private val engines: List<Om
             if (Need.ACCOUNT in e.watches) add(x.account)
             if (Need.RESEARCH in e.watches) add(x.research)
             // Age and news depend on the clock.
-            if (e.id == EngineId.FILTERS) { add(x.asOfMs); add(x.news) }
+            if (e.id == EngineId.PROFILE) add(x.flow?.profile)
+            if (e.id == EngineId.FILTERS) { add(x.asOfMs); add(x.news); add(x.usualSpreadPct); add(x.spreadPct) }
         }
     }
 
     @Synchronized fun read(x: EngineInput, only: Set<EngineId>? = null, cancelled: () -> Boolean = { false }): Readings {
+        if (previousBars != x.bars) {
+            previousBars = x.bars.toList()
+            revision = Any()
+        }
         val out = LinkedHashMap<EngineId, EngineResult<*>>()
         for (e in engines) {
             if (only != null && e.id !in only) continue

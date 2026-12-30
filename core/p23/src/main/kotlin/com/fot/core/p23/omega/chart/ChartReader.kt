@@ -11,6 +11,7 @@ import com.fot.core.p23.omega.engine.EngineId
 import com.fot.core.p23.omega.engine.EngineInput
 import com.fot.core.p23.omega.engine.EngineRuntime
 import com.fot.core.p23.omega.engine.Evidence
+import com.fot.core.p23.omega.engine.FoundVoice
 import com.fot.core.p23.omega.engine.OmegaBus
 import com.fot.core.p23.omega.engine.OmegaEvent
 import com.fot.core.p23.omega.engine.Readings
@@ -76,12 +77,14 @@ class ChartReading(
     val tookMs: Long,
     /** What the exams say about this market, or null when nobody asked them. */
     val judgement: Judgement? = null,
+    /** Research marks are allowed on a replay or a demo only. */
+    val replayOrDemo: Boolean = false,
 ) {
     /** The saved signal that still runs, or null. */
     val running: SignalRecord? get() = signals.lastOrNull { it.end == null }
     val evidence: Map<String, Evidence> by lazy { readings.evidence.associateBy { it.id } }
 
-    internal fun without(track: SignalTrack) = ChartReading(market, asOfMs, world, readings, tentative, emptyList(), closePrice, track, tookMs, judgement)
+    internal fun without(track: SignalTrack) = ChartReading(market, asOfMs, world, readings, tentative, emptyList(), closePrice, track, tookMs, judgement, replayOrDemo)
 }
 
 /**
@@ -109,6 +112,8 @@ class ChartReader(
     @Volatile private var off = false
     /** What the exams say about a market. It may read a file, so it is asked on the thread of the reader. */
     @Volatile var judge: (ReadMarket) -> Judgement? = { null }
+    /** The found engines that speak on a market. Asked on the thread of the reader. */
+    @Volatile var found: (ReadMarket) -> FoundVoice? = { null }
     /** After a reading of the running bar, the next one waits this many times as long as the last one took. */
     @Volatile var rest: () -> Int = { 9 }
     /** The last reading that was published. Only the worker uses it. */
@@ -137,7 +142,7 @@ class ChartReader(
         var due: SignalRecord? = null
         try {
             val input = inputOf(request)
-            due = save(request, input, WorldModel.read(input, away, judge(request.market)?.muted.orEmpty(), CrossMarkets.read(input, request.context.others)) { false }.first)
+            due = save(request, input, WorldModel.read(input, away, judge(request.market)?.muted.orEmpty(), CrossMarkets.read(input, request.context.others), found(request.market)) { false }.first)
         } catch (e: RuntimeException) {
             onProblem("The market could not be read: ${e.javaClass.simpleName}.")
         } finally { done(due) }
@@ -149,6 +154,8 @@ class ChartReader(
 
     /** Writes down what is new and how older signals ended. Gives back a new signal whose alert is due now. */
     private fun save(r: ReadingRequest, input: EngineInput, world: WorldState): SignalRecord? {
+        // watch() and the chart share this path. A replay or a demo must never settle a real record.
+        if (!r.live || r.series.isSynthetic) return null
         signals.settle(r.series.symbol, r.series.timeframe.label, r.series.feedId, input.bars, input.barMs)
         val new = signals.offer(world, input.barMs, r.asOfMs) as? SignalLedger.Offer.New ?: return null
         bus.send(OmegaEvent.Signal(r.asOfMs, new.record, new.alert))
@@ -175,13 +182,16 @@ class ChartReader(
         val input = inputOf(r)
         val judgement = judge(r.market)
         val muted = judgement?.muted.orEmpty()
-        val (world, readings) = WorldModel.read(input, closed, muted, CrossMarkets.read(input, r.context.others), ::left)
+        val voice = found(r.market)
+        val (world, readings) = WorldModel.read(input, closed, muted, CrossMarkets.read(input, r.context.others), voice, ::left)
         if (left()) return
         if (r.live) save(r, input, world)?.let(onSignal)
-        val tentative = running(input, r.market, world, muted)
+        val tentative = running(input, r.market, world, muted, voice)
         if (left()) return
-        val saved = if (r.series.isSynthetic) emptyList() else asOf(signals.all().filter { it.symbol == r.series.symbol && it.timeframe == r.series.timeframe.label && it.feedId == r.series.feedId }, r.asOfMs)
-        val reading = ChartReading(r.market, r.asOfMs, world, readings, tentative, saved.takeLast(SHOWN), input.last?.close, signals.track(r.series.symbol), (System.nanoTime() - start) / 1_000_000, judgement)
+        // The summary must respect the same cutoff as the plotted signals, including other timeframes.
+        val history = if (r.series.isSynthetic) emptyList() else asOf(signals.all().filter { !it.synthetic && it.symbol == r.series.symbol }, r.asOfMs)
+        val saved = history.filter { it.timeframe == r.series.timeframe.label && it.feedId == r.series.feedId }
+        val reading = ChartReading(r.market, r.asOfMs, world, readings, tentative, saved.takeLast(SHOWN), input.last?.close, SignalLedger.trackOf(history), (System.nanoTime() - start) / 1_000_000, judgement, replayOrDemo = !r.live || r.series.isSynthetic)
         shown = reading
         publish(reading)
     }
@@ -194,13 +204,13 @@ class ChartReader(
      * What the running bar would give. Its prices come every few seconds and each one needs all engines again, so this takes at
      * most one part of the time of the thread and leaves [rest] parts. Between two answers the last one of the same bar stays.
      */
-    private fun running(input: EngineInput, market: ReadMarket, world: WorldState, muted: Set<EngineId>): WorldState? {
+    private fun running(input: EngineInput, market: ReadMarket, world: WorldState, muted: Set<EngineId>, voice: FoundVoice?): WorldState? {
         if (input.forming == null) { guess = null; guessOf = null; return null }
         val of = Triple(market, world.closedMs, world.rules)
         val same = guessOf == of
         val start = System.nanoTime()
         if (same && start - guessAgainAt < 0) return guess
-        guess = WorldModel.tentative(input, open, muted)
+        guess = WorldModel.tentative(input, open, muted, voice)
         guessOf = of
         val end = System.nanoTime()
         guessAgainAt = end + (end - start) * rest()
@@ -212,7 +222,7 @@ class ChartReader(
 
         /** What was known of [all] at [ms]: a replay shows neither later signals nor how earlier ones will end. */
         fun asOf(all: List<SignalRecord>, ms: Long): List<SignalRecord> =
-            all.filter { it.closedMs <= ms }.map { if ((it.endedMs ?: Long.MIN_VALUE) > ms) it.copy(end = null, endedMs = null, result = null) else it }
+            all.filter { it.knownMs <= ms }.map { if ((it.endedMs ?: Long.MIN_VALUE) > ms) it.copy(end = null, endedMs = null, result = null) else it }
 
         /** One thread that ends when nothing was asked for a while. It gives way to the thread that draws. */
         fun oneThread(): Executor = ThreadPoolExecutor(0, 1, 20, TimeUnit.SECONDS, LinkedBlockingQueue()) { job -> Thread(job, "fot-reader").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 } }

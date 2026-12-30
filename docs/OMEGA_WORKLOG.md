@@ -792,3 +792,278 @@ requests the model did not finish even the first question of the exam. What was 
 **Not run:** the model on a phone. Speed, memory and the marks on the graphics chip are open. The model file is not in the repository.
 
 **Next step:** the owner imports the file, presses "Test it" and starts the exam.
+
+## 2026-12-29 • Master AI preservation and the first price-level study
+
+The supplied work branch was a fast-forward ancestor of the current Android default branch.
+The baseline is `e6deb83c8bb7fa498b2d8ec33bb239289c7fd5dd`. This includes the phone model.
+A separate unchanged worktree supplied the fixtures, discovery counts and upgrade samples.
+The JDK 21 wrapper run resumed after interruption. XMLs show 2,565 tests, 2,554 passed,
+11 skipped and no failures. The tests cover the JVM and Robolectric. No connected phone was used.
+
+* The original Dukascopy Python suite passed 16/16 without PyArrow and failed 1/16 with it.
+  The CSV status assertion depended on an incidental Parquet fallback message. Both modes now
+  pass 17/17 with exact CSV records and a Parquet round trip in the installed mode.
+* The first Android core slice uses a single authorized MissionRunner, a frozen protocol, closed
+  M5/M15/H1 context, timestamp-only reserve planning, chronological fitting, replay and an
+  integrity-checked evidence archive. The first focused wrapper run discovered 100 tests,
+  passed all 100 and skipped none, including 14 new level tests. These are engineering fixtures.
+* The real VectorBT 1.2.3 worker processed one small test request separately from its eight
+  service tests. No Android dependency was added. No inference provider was contacted.
+* Prior evidence in Foxtrader disqualifies a shared gold reserve starting 2025-12-01.
+  The first full candidate interval after that exposure is [2026-01-01, 2027-01-01) UTC.
+  No claim of unseen prices or positive performance is made.
+
+### Master AI consent, privacy and interruption recovery
+
+* The existing chat action opens the exact Study form. A Sorani or English question alone
+  does not start a search. The conversation turn, tool task and approved mission keep their
+  identifiers across retries and restart. Turning off level studies leaves the original
+  research, language, chart and model controls available.
+* Added auditable capability ranking, host-bound proposals, declarative workflow validation,
+  bounded tool output, conservative recovery and current permission checks on task resume.
+* Wrapper check on 2026-12-29 used the five app classes MasterAiChatTest, MasterAiTaskTest,
+  MissionUiTest, MissionQueueTest and OmegaLabUiTest (28), the autonomous feature (41)
+  and the focused core set (113). All 182 passed with zero skips. Earlier mixed-source
+  compilation was repeated from a consistent checkout. The Android evidence is Robolectric.
+
+## 2026-12-30 • Admission, verified replay and recovery
+
+The research form uses the controller's existing file worker to check the captured request and write
+it before starting. The normal terminal keeps its own selection. The Lab follows only closed,
+authorized bars and the replay panel reads one verified outer record at a time. The ordinary app
+already owns the research clock. Installing another clock in the isolated Lab caused
+`OmegaLabUiTest` to time out in an intermediate run. That clock was removed.
+
+The first GitHub push at `ed08f7ae` exposed a stale V5 guard. Its fixture expected
+`ResearchChart(controller.terminal)` inside the screen. The current call is inside LabChart and
+uses a transient pane. The repaired guard at `9f71eb1b` checks both orientations, both chart
+paths, the source label and isolation, with mutation tests. The local static/service pass
+succeeded on all 24 invocations, including 29 V5, 21 OMEGA and both 17-case ingestor modes.
+
+The 60-month generated run used the actual import, controller-independent runner, file store,
+forecast, replay, rejection and export code on a Linux JVM with a 768 MiB heap. It processed
+525,888 M5 bars, 8 outer windows with 4 inner checks each, 56 selection and 48 equation trials.
+1,527 forecasts, 38 selected trades and all 731 eligible development-test days were recorded.
+25 checksums and the ledgers of 12,462 trades across all alternatives and controls reconciled
+independently. The reserve stayed closed. The totals across controls are not portfolio trades.
+Elapsed time including JVM startup was 62.775 s, CPU 39.93 s, peak process RSS 578,336 KiB.
+Last Linux process I/O sample before exit showed 169,244,294 read and 94,824,234 written
+characters, including cache hits. These are engineering measurements under concurrent compilation.
+No device frame, power, thermal, foreground-service, speech recognizer or broker conclusions follow.
+
+The new negative tests cover a damaged incoming backup before exchange, historical exposure
+across aliases, concurrent reservations, a synthetic loss, a stale checkpoint and an interrupted
+outer decision. The standalone 14-case mission and exposure run passed. A standalone old ABI
+error in AgentExam was fixed by compiling its caller with AgentTask (39/39 passed). A separate
+fixture compiler had pointed to the old LiveScene and was rerun against the current module.
+No test of a paid provider, licensed market series or physical device was performed.
+
+See [the owner report](OMEGA_DELIVERY_CKB.md), [20 paths](OMEGA_REGISTER_CKB.md) and
+[reference checks](OMEGA_DONOR_COMPARISON.md). No runtime depends on the donor worktrees.
+
+The first integrated D8 packaging attempt on `9f71eb1b` found a Kotlin non-local return
+marker in LabLevelReplayKt. The generated bytecode called a method named `<anonymous>`
+immediately after the waiting note. The client was stopped after this error (exit 143)
+and the return from the inline Compose key was replaced with an explicit branch.
+The lag-aware timing, signal book and exam checks passed 25/25 in the standalone JVM suite.
+Calendar checks including the repeated autumn hour and concurrent imports passed 5/5.
+The complete build and device limitations are tracked in the owner report.
+
+## 2026-12-30 • Protect the actual reserved interval and retain forward tests
+
+At `cbcbad4d` debug and benchmark assembly succeeded on CI, as did the release dependency
+check. The local debug APK passed signature, CRC and alignment checks. The focused run
+discovered and passed 41 tests and regenerated the eight synthetic windows. The two
+exports agreed on forecasts, controls, fills, equity and aggregate statistics.
+
+[Full CI](https://github.com/hamahasan441-png/FOT/actions/runs/52655879025) found
+five regressions outside that selection. RuleVersionsUiTest timed out waiting for the
+same forward test that failed in StrategyEvolutionTest and ResearcherTest. The shared
+cutoff also blocked the next disjoint StrategyTournamentTest range. The superseded
+local suite was stopped after reproducing the UI timeout (exit 143). Keep the earliest
+cutoff for all open-ended requests. For bounded reads, an earlier archive cannot own
+a time after its last candle closes. Exclude its dates even from forward warm-up and
+keep the current file, any overlapping archive and any unknown end protected. Exercise
+both sides of the last close in MissionExposureTest. JForexBridgeSourceTest passed a
+directory where the settings writer took a file. Keep the directory and use its named
+child. The test now checks the write, the directory, and reopening through both paths.
+
+Recheck the five named tests, preservation, the full module suite, the verified synthetic
+fixture, assembly, dependency audit and lint. Keep the physical-device and real-market
+checks separate. The short commit for this change and its final results belong to the
+verification record accompanying the debug APK.
+
+## 2026-12-30 • Android 15 emulator and CI hardware access
+
+The [Android 15 persistence job](https://github.com/hamahasan441-png/FOT/actions/runs/52660870431)
+on `9808e5f0` passed both process phases for credentials and budgets, the factor-library
+test and both mission-restart phases. App launch checks found Chart, Research, Settings
+and Master AI after first launch, recreation, force-stop and a prepared restore. These
+are emulator observations. The local app test task passed 433/433, including the former
+RuleVersionsUiTest timeout. All 32 cases in the focused JVM rerun passed. The full
+[push check](https://github.com/hamahasan441-png/FOT/actions/runs/52660709018) passed
+module tests, preservation and the independent synthetic replay checks.
+
+The [optional managed-device run](https://github.com/hamahasan441-png/FOT/actions/runs/52660877640)
+stopped at Pixel 6 setup after five attempts. Its x86_64 emulator could not access
+hardware acceleration. Use the same user-scoped KVM ACL as the persistence job and
+check acceleration before Gradle. Collect Macrobenchmark and BaselineProfile in
+separate jobs so one's failure cannot skip the other or erase its evidence. Both stay
+opt-in, emulator only, with unchanged test iterations and constraints. The Android app
+sources and local debug APK are unchanged by this workflow repair.
+
+## 2026-12-30 • Sorani form text and lint
+
+Lint on `9808e5f0` reported two BidiSpoofing errors. Both were literal direction
+isolates around interpolated dates and memory sizes in LevelMissionForm. Keep the
+display order with a single Kotlin helper which adds a paired, escaped isolate at
+runtime. Use the same function for preset tickers and units. MissionFormTest checks
+the exact strings including both code points. No lint baseline or suppression changed.
+
+## 2026-12-30 • Creation and expiry of tool workers
+
+An inspection of the original executor during the all-module JVM run counted 975
+threads for each of the names fot-tool-1 through fot-tool-4. This was an accumulation
+across many test registries in one process. It is not a measurement of one phone.
+Every registry had prestarted four workers that stayed alive even when unused.
+Start workers on admitted work only and let the existing 30-second keepalive expire
+idle core threads. The bounded queue, concurrency, refusal on saturation, cancellation
+and per-call deadline remain in force. The four registry test classes passed 26/26
+in a standalone JVM run. A separate lifecycle check created 1,000 unused registries
+with zero workers. One call each to 16 of them produced 16 workers, dropping to zero
+after idle expiry. One fresh call created one worker and close left zero.
+
+## 2026-12-30 • Pixel 6 boot diagnostics
+
+[Both managed-device jobs](https://github.com/hamahasan441-png/FOT/actions/runs/52665968719)
+passed the KVM check. They failed before instrumentation while saving the initial
+snapshot. Keep the existing Gradle-managed target for local use. The hosted jobs now
+start fresh, isolated API 35 AOSP Pixel 6 emulators without snapshots, use the same
+benchmark variant via connectedCheck, and verify the requested journey names in
+the resulting instrumentation XML. The emulator report remains informational.
+
+## 2026-12-30 • Delivery plan, device journeys and benchmark findings
+
+See the [detailed Sorani plan](OMEGA_PLAN_CKB.md) for all seven revisions, completed
+steps, evidence and remaining acceptance checks. [Standard Android CI](https://github.com/hamahasan441-png/FOT/actions/runs/52667549340)
+passed at `2f124366`. [The separate emulator jobs](https://github.com/hamahasan441-png/FOT/actions/runs/52667548729)
+reached instrumentation but both timed out waiting for the chart. The previous
+three-second optional demo lookup could silently continue without selecting a market.
+Wait for the chart, the explicit synthetic option or a resumed Research screen.
+Scroll in the named containers and report only control identifiers on failure.
+Check both instrumentation result sets on a clean Pixel 6 API 35 emulator.
+The latest successful [persistence and restore run](https://github.com/hamahasan441-png/FOT/actions/runs/52666991113)
+used app sources at `d287588d`. Local JVM opt-in checks found two budget overruns
+for knowledge ranking and catalog resolution. Check both again in isolation.
+
+## 2026-12-30 • Bounded knowledge ranking and a new offline Android test
+
+After an opt-in R06 median of 24.92 ms, retain the best matches in a bounded queue.
+Score each eligible row once. Build explanation maps only for selected rows.
+The isolated Kotlin/JUnit run passed the functional cases, including full-sort
+parity on 133 claims with ties and limits from −1 through Int.MAX_VALUE. The
+20 ms benchmark still needs a quiet rerun with the other seven opt-in cases.
+The new QX device check requires airplane mode and a synthetic XAUUSD M5 file.
+Three Android processes exercise proposal and owner start, a durable pause,
+resume with the same choices, and evidence retrieval in Sorani after another
+restart. Android results must come from the workflow, independently of JVM tests.
+
+## 2026-12-30 • Pixel 6 accessibility hierarchy
+
+[The profile run at cfaf92f5](https://github.com/hamahasan441-png/FOT/actions/runs/52707881047/job/163122627073)
+found the FOT activity and both navigation buttons but no demo action or chart.
+Repeat the lookup with a refreshed accessibility cache on API 34+ and consider
+the single visible scrolling viewport of the FOT shell when Compose omits its
+content tag. The only allowed first-market action is still the explicit demo.
+Diagnostic output consists of test tags and geometry on the isolated emulator.
+
+## 2026-12-30 • Synthetic Android research in airplane mode and covered chart semantics
+
+[QX on Android 15](https://github.com/hamahasan441-png/FOT/actions/runs/52708564699/job/163124878483)
+passed at `03bc47fb`. Eight successful instrumented runs, including three fresh
+processes in airplane mode, verified the synthetic level study and Sorani evidence
+lookup. Startup, font scale, force-stop and restore also passed. See the [Sorani
+report](OMEGA_DELIVERY_CKB.md) for phase timings and memory. All eight optional
+JVM checks passed in isolation after the ranking change, including 8.18 ms for
+10,000 claims and 4,927.81 ms for one million bars. Local lint reported zero
+errors, 51 warnings and 28 hints across nine modules.
+
+[The Pixel 6 hierarchy](https://github.com/hamahasan441-png/FOT/actions/runs/52709783196/job/163128905207)
+at `fe22c4a5` showed the synthetic terminal and the spoken reading layer.
+Its full-size transparent surface was a sibling of the chart drawing surface.
+Android excluded the covered chart node from the accessibility tree. Move the
+spoken description, chart tag and keyboard focus to the pane that owns the
+layers. Keep drawings, gestures and layer-specific accessibility actions intact.
+ReadingUiTest now checks this hierarchy. Repeat both Pixel 6 journeys and check
+the new build and keyboard navigation before reporting device success.
+
+## 2026-12-30 • Android verification of `1c53ad815a6e5a065a3dc782e04e40caa75958f0`
+
+- [Push CI](https://github.com/hamahasan441-png/FOT/actions/runs/52711779999/job/163135556601)
+  passed. The published app, core and gateway XML contains 2,569 tests, including
+  2,558 passes and 11 skips. Feature module XML is outside this artifact. All 433
+  app cases passed, including the parent chart assertion and keyboard navigation.
+  OSV checked 161 release libraries and reported zero known problems.
+  Hosted lint reported zero errors and 53 warnings. Two more OldTargetApi
+  warnings than on the local SDK come from app and spike/chartbench.
+- [QX](https://github.com/hamahasan441-png/FOT/actions/runs/52711785186/job/163135580518)
+  passed again with all eight instrumentation invocations. Airplane-mode level
+  research completed with the same four verified fold records and no provider.
+- [Five benchmark journeys](https://github.com/hamahasan441-png/FOT/actions/runs/52711780545/job/163135566457)
+  and [the profile generator](https://github.com/hamahasan441-png/FOT/actions/runs/52711780545/job/163135566460)
+  passed on isolated API 35 emulators. Both artifact hashes and instrumentation
+  XML sets were checked. See [measurements and limitations](OMEGA_DELIVERY_CKB.md).
+  Five report-only thresholds were exceeded. Perfetto v60 found one dropped
+  MainActivity frame and 4,615 late presentations across the 50 full traces.
+  These runs do not establish physical-device performance.
+- Next verify the signed upgrade on the owner's test phone, measure TalkBack,
+  voice, thermal and battery behavior, and use only licensed market data with
+  documented exposure. Keep the synthetic result separate. The [detailed
+  plan](OMEGA_PLAN_CKB.md) records the remaining gates and rollback checks.
+
+## 2026-12-30 • Preserve exact candle values under the one-million-row load
+
+The [complete push check](https://github.com/hamahasan441-png/FOT/actions/runs/52716503148)
+and local build at `c781dbfe` passed (2,631 passed, zero failed, 11 skipped).
+The extra opt-in H02 test was unstable. Its 4,928 ms median rose to 6,394 ms
+and 5,905 ms in two subsequent isolated runs, above the 5,000 ms budget.
+The catalog now reads ordinary small decimal fields directly from their row.
+Use a single division only with exactly representable operands, otherwise
+keep the platform parser. Serialized data, timestamps, range guards, precision
+and the benchmark threshold are unchanged.
+
+Standalone Kotlin/JUnit passed 10 tests, including the real catalog benchmark
+(4,128.82 ms median, three resolutions), over 60,000 raw-bit comparisons with
+the platform parser, and rejection of malformed fields. Recheck all module
+tests, eight opt-in measurements, the exported ledgers, Android and lint.
+
+## 2026-12-30 • The autopilot: one permission for many nights, and engines that FOT finds
+
+The owner approved the plan and the drawn screens (V5-DEC-29). `work` and `codex/dukascopy-data` were united without a conflict first.
+What it does, its limits and what was not tested: [AUTOPILOT.md](AUTOPILOT.md).
+
+| Command | Exit code | Result |
+|---|---|---|
+| `./gradlew testDebugUnitTest` and the `test` tasks of the 12 JVM modules, as in CI | 1 | 2,671 tests, 1 failed, 12 skipped, 14 min 40 s. `FotShellTest` expected the old first section of Research |
+| `./gradlew :core:model:test`, after that expectation was changed | 0 | 50 tests, 0 failed |
+| `AutopilotUiTest` with a new test for the costs of a paid model, `N02AppShell*`, `OmegaLabUiTest`, after the last change of `FotApp.kt` | 0 | 27 tests, 0 failed |
+| `python3 tools/omega/verify_preservation.py`, on the results of the first two rows | 0 | 319 inherited cases passed |
+| `phase2`, `phase21`, `phase22`, `phase23`, `phase24`, `fot-p1/tools/validate_p1.py`, `tools/v5`, `tools/omega/check_*.py` with their unit tests, `services/jforex_bridge/test/run.sh` | 0 | No finding |
+| Python tests of `dukascopy_ingestor` and `vectorbt_worker` | 0 | 25 tests |
+| `./gradlew lintDebug :app:assembleDebug` | 1 | Lint: 0 errors, 44 warnings, none in the new files. `:app:packageDebug` failed without a cause in the log while lint ran beside it |
+| `./gradlew :app:assembleDebug` alone, and the compilation of the device tests and of `:benchmark` | 0 | The APK was built |
+
+Found on the way:
+
+- A new mission kept the newest prices for itself, so a rule on the desk could not be compared with them any more. `Researcher.forMission` gives it the prices from before.
+- A campaign that was read before a lost AI request was booked let the next request cost too much. `CampaignsTest` found it.
+- A card above the conversation pushed "Send" out of view on a small phone. It is one line now, and only while there is something to say.
+- `scan_shell.py` counted two charts in the function of the Lab screen. A mission and a campaign give their chart to one frame now, so the
+  guard checks both of them and both orientations of the frame. Two new proof runs show that it still fails when it has to.
+
+The 12 skipped tests are the benchmarks and checks of the real SDK that need an option of their own.
+
+Not run: a paid model, a phone, an emulator, the release and benchmark APKs. CI builds the last two after the push.
+
+**Next step:** the owner tries one idea with an own key and a small limit on a phone.

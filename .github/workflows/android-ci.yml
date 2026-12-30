@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       run_device_smoke:
-        description: "Run Gradle Managed Device Macrobenchmark + Baseline Profile smoke (EMULATOR — NOT ACCEPTANCE)"
+        description: "Run Pixel 6 API 35 Macrobenchmark + Baseline Profile smoke (EMULATOR — NOT ACCEPTANCE)"
         required: false
         default: false
         type: boolean
@@ -109,6 +109,15 @@ jobs:
           (cd services/dukascopy_ingestor && python3 -m unittest discover -s tests -v)
           (cd services/vectorbt_worker && python3 -m unittest discover -s tests -v)
 
+      - name: Check optional Parquet adapter against real rows
+        working-directory: services/dukascopy_ingestor
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fot-arrow"
+          source "$RUNNER_TEMP/fot-arrow/bin/activate"
+          python -m pip install --only-binary=:all: pyarrow==27.0.0
+          python -c "import pyarrow.parquet"
+          python -m unittest discover -s tests -v
+
       - name: Set up Go for P2.3 Bitfinex adapter
         uses: actions/setup-go@v6
         with:
@@ -149,23 +158,23 @@ jobs:
         if: ${{ !cancelled() && (steps.build_apks.outcome == 'success' || steps.build_apks.outcome == 'failure') }}
         run: ./gradlew testDebugUnitTest :core:autonomous:test :core:p23:test :services:gateway:test :core:common:test :core:model:test :core:charts:test :core:indicators:test :core:strategy:test :core:marketdata:test :core:intelligence:test :core:fixtures:test :core:network:test --continue --stacktrace --console=plain
 
+      - name: Verify pinned Master AI contracts and executed preservation tests
+        run: python3 tools/omega/verify_preservation.py
+
+      - name: Reconcile the offline eight-window fixture with its exported ledgers
+        run: |
+          ./gradlew :core:p23:levelFixture --console=plain
+          python3 tools/omega/verify_level_fixture.py
+          python3 -I -B tools/omega/compare_references.py
+
       - name: JVM chart-layer micro-benchmark (report-only, JVM — NOT ACCEPTANCE)
         run: ./gradlew :core:p23:chartLayerBenchmark --console=plain
 
       # V5: the Roborazzi screenshot tests and their baselines were removed at the owner's request
       # (2026-12-20). There is no screenshot verify or record step.
 
-      - name: Device smoke — Macrobenchmark on Gradle Managed Device (EMULATOR — NOT ACCEPTANCE)
-        if: github.event_name == 'workflow_dispatch' && inputs.run_device_smoke == true
-        run: |
-          ./gradlew :benchmark:pixel6Api35BenchmarkAndroidTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=Macrobenchmark --console=plain
-
-      - name: Device smoke — Baseline Profile on Gradle Managed Device (EMULATOR — NOT ACCEPTANCE)
-        if: github.event_name == 'workflow_dispatch' && inputs.run_device_smoke == true
-        run: |
-          ./gradlew :benchmark:pixel6Api35BenchmarkAndroidTest -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=BaselineProfile --console=plain
-
       - name: Performance report (schema v1, report-only budgets; NOT RUN without device output)
+        if: github.event_name != 'workflow_dispatch' || inputs.run_device_smoke != true
         run: python3 tools/v5/perf_report.py --out-dir benchmark/build/reports/perf
 
       - name: Android lint (every Android module; errors fail, warnings reported)
@@ -203,3 +212,87 @@ jobs:
             fot-p2.2/visual/
             fot-p2.3/
             fot-v4/
+
+  # Each rule owns its emulator and outputs. A failed measurement must not prevent
+  # ordinary verification or remove the other rule's instrumentation results.
+  device-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_device_smoke == true
+    name: Device smoke — ${{ matrix.rule }} (emulator only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        rule: [Macrobenchmark, BaselineProfile]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Assemble the benchmark targets
+        run: |
+          export ANDROID_USER_HOME="$RUNNER_TEMP/benchmark-android"
+          mkdir -p "$ANDROID_USER_HOME"
+          ./gradlew -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" --max-workers=1 :app:assembleBenchmark :benchmark:assembleBenchmark --console=plain
+          ./gradlew --stop
+      - name: Run Pixel 6 API 35 instrumentation on a fresh emulator
+        shell: bash
+        env:
+          RULE: ${{ matrix.rule }}
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME"
+          image="system-images;android-35;default;x86_64"
+          export PATH="$sdk/platform-tools:$PATH"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/benchmark-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "$image"
+          echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --name fot_pixel6 --device pixel_6 --package "$image"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          "$sdk/emulator/emulator" -accel-check
+          # Hosted runners need no reusable snapshot. Start AOSP directly as in qx-device.
+          "$sdk/emulator/emulator" -avd fot_pixel6 -no-snapshot -no-boot-anim -no-window -no-audio -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'tail -40 "$RUNNER_TEMP/emulator.log"; adb emu kill || true' EXIT
+          sleep 3
+          kill -0 "$emulator_pid"
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | tr -d "\r" | grep -qx 1; do sleep 2; done'
+          adb shell getprop ro.build.fingerprint
+          adb shell wm dismiss-keyguard
+          ./gradlew --max-workers=1 :benchmark:connectedCheck -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules="$RULE" --console=plain
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import xml.etree.ElementTree as ET
+          expected = {"generate"} if os.environ["RULE"] == "BaselineProfile" else {
+              "coldStart", "warmStart", "terminalPanZoom100Gestures", "workspaceSwitch", "backtestLabRunToResult"
+          }
+          passed = {
+              test.get("name", "").split("[")[0]
+              for path in Path("benchmark/build/outputs/androidTest-results").rglob("TEST-*.xml")
+              for test in ET.parse(path).iter("testcase")
+              if all(test.find(tag) is None for tag in ("failure", "error", "skipped"))
+          }
+          if expected - passed:
+              raise SystemExit(f"Missing successful instrumentation cases: {sorted(expected - passed)}")
+          print("Verified emulator journeys", sorted(passed))
+          PY
+      - name: Summarize measured frames and startup (emulator only)
+        if: always() && matrix.rule == 'Macrobenchmark'
+        run: python3 tools/v5/perf_report.py --out-dir benchmark/build/reports/perf
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: fot-pixel6-api35-${{ matrix.rule }}
+          if-no-files-found: warn
+          path: |
+            benchmark/build/reports/perf/
+            benchmark/build/reports/androidTests/
+            benchmark/build/outputs/connected_android_test_additional_output/
+            ${{ runner.temp }}/emulator.log
+            benchmark/build/outputs/androidTest-results/

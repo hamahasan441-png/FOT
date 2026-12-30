@@ -42,6 +42,8 @@ data class ProfileReading(
     val earlier: List<ValueView>,
     /** All bars together. */
     val composite: ValueView?,
+    /** Offered size or tick counts are proxies. No executions are implied. */
+    val volumeProxy: String? = null,
 )
 
 object ProfileEngine : OmegaEngine<ProfileReading>(EngineId.PROFILE, 1, setOf(Need.BARS, Need.VOLUME), 60) {
@@ -97,7 +99,7 @@ object ProfileEngine : OmegaEngine<ProfileReading>(EngineId.PROFILE, 1, setOf(Ne
             val far = if (side == Direction.LONG) (close - d.high) / width else if (side == Direction.SHORT) (d.low - close) / width else 0.0
             out += evidence(x, "VALUE_AREA", side, if (side == Direction.NEUTRAL) 0.3 else 0.35 + 0.35 * min(1.0, far), Family.VALUE, x.bars.last().openTimeEpochMs, now, text, d.poc, if (side == Direction.LONG) d.high else if (side == Direction.SHORT) d.low else null)
         }
-        return Computed(ProfileReading(flow ?: running, done.firstOrNull(), done.drop(1), composite), out,
+        return Computed(ProfileReading(flow ?: running, done.firstOrNull(), done.drop(1), composite, x.volumeProxy), out,
             (if (flow != null) "The running profile is made of single trades. " else "") + "The volume of a bar is spread evenly over its range, because bars do not say at which price it was traded. " + x.series.volumeSemantics)
     }
 }
@@ -122,7 +124,10 @@ object DeltaEngine : OmegaEngine<DeltaReading>(EngineId.DELTA, 1, setOf(Need.BAR
     override val watches get() = setOf(Need.BARS, Need.TRADES)
 
     override fun compute(x: EngineInput): Computed<DeltaReading> {
-        val part = x.bars.takeLast(SHOWN).takeLastWhile { it.boughtVolume != null }
+        x.volumeProxy?.let { throw NotNow("$it cannot establish executed trade delta.", setOf(Need.SIDES)) }
+        val part = x.bars.takeLast(SHOWN).takeLastWhile { bar ->
+            bar.volume.isFinite() && bar.boughtVolume?.let { it in 0.0..bar.volume } == true
+        }
         if (part.size < 30) throw NotNow("The bars do not say how much buyers took. Single trades do, but only since the app watches them.", setOf(Need.SIDES))
         val delta = part.map { 2 * it.boughtVolume!! - it.volume }
         val cum = delta.runningReduce(Double::plus)

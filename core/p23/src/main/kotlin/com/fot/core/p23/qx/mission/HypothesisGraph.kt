@@ -42,6 +42,32 @@ object HypothesisGraph {
     private const val FALSE_WHEN = "Its entries are not better than random ones, or it is not better than the simple trend rule and no trade after costs, or it fails with higher costs, other parameters or in other periods."
 
     fun of(m: ResearchMission, searches: List<SavedSearch> = emptyList()): List<Hypothesis> {
+        m.levelRun?.let { study ->
+            val p = study.plan
+            val v = study.validation
+            val before = p.schedule.development.dates
+            val evidence = study.receipts.map { "${it.index + 1} · ${it.sha256}" }
+            val prerequisites = listOf("${p.request.prices.label} · UTC M5", "${p.feed} · ${p.fingerprint}")
+            val features = listOf("ATR14", "Completed M15 and H1", "Prior UTC session", "Asia 00–08 UTC", "Confirmed H1 pivot")
+            val root = Hypothesis(ROOT, emptyList(), p.originalGoal, p.policy, "Fail any preregistered screen.",
+                prerequisites, features, before, when {
+                    m.holdout?.outcome == HoldoutOutcome.CONFIRMED -> HypothesisStatus.CONFIRMED
+                    m.holdout?.outcome == HoldoutOutcome.NOT_CONFIRMED -> HypothesisStatus.REFUTED
+                    v == null && !m.over -> HypothesisStatus.OPEN
+                    else -> HypothesisStatus.UNDECIDED
+                }, evidence, "Paired UTC days. No causal inference.", v?.failures.orEmpty())
+            return listOf(root) + com.fot.core.p23.qx.mission.levels.LevelRule.roster.map { rule ->
+                val result = v?.comparisons?.firstOrNull { it.strategy == rule.name }
+                val rejected = if (rule !in p.rules) listOf("Budget exclusion") else emptyList()
+                Hypothesis(rule.id, listOf(ROOT), rule.title, rule.mechanism, rule.hypothesis, prerequisites, features, before,
+                    when {
+                        result == null && !m.over && rule in p.rules -> HypothesisStatus.OPEN
+                        result?.pairedVsBaseline?.positive == true && !p.synthetic && !p.request.exploratory -> HypothesisStatus.SUPPORTED
+                        result?.pairedVsBaseline?.upper?.let { it <= 0.0 } == true -> HypothesisStatus.REFUTED
+                        else -> HypothesisStatus.UNDECIDED
+                    }, if (result != null) evidence else emptyList(), result?.pairedVsBaseline?.reason.orEmpty(), rejected)
+            }
+        }
         val d = m.data
         val development = d?.let { "Development bars of ${it.instrument} ${it.timeframe.label}" } ?: "No data yet"
         val nodes = ArrayList<Hypothesis>()

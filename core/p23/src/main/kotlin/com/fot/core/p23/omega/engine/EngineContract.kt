@@ -1,6 +1,7 @@
 package com.fot.core.p23.omega.engine
 
 import com.fot.core.autonomous.execution.MarketSeries
+import com.fot.core.marketdata.VolumeSemantics
 import com.fot.core.model.Candle
 import com.fot.core.model.Direction
 import com.fot.core.p23.marketdata.events.SentimentSnapshot
@@ -85,11 +86,17 @@ class EngineInput private constructor(
     /** The same with a planned trade. */
     fun with(idea: TradeIdea?): EngineInput = EngineInput(series, asOfMs, forming, flow, positions, crowd, spreadPct, usualSpreadPct, quoteAtMs, news, idea, account, research)
 
+    val volumeProxy: String? get() = when (series.volumeSemantics) {
+        VolumeSemantics.QUOTED.label -> "Quoted volume proxy"
+        VolumeSemantics.BROKER_TICK.label -> "Tick volume proxy"
+        else -> null
+    }
+
     val available: Set<Need> by lazy {
         buildSet {
             if (bars.isNotEmpty()) add(Need.BARS)
             if (series.volumeAvailable && bars.isNotEmpty()) add(Need.VOLUME)
-            if (flow != null) { add(Need.TRADES); add(Need.SIDES); if (flow.dom.available) add(Need.BOOK) } else if (series.volumeAvailable && bars.takeLast(50).let { b -> b.isNotEmpty() && b.all { it.boughtVolume != null } }) add(Need.SIDES)
+            if (flow != null) { add(Need.TRADES); add(Need.SIDES); if (flow.dom.available) add(Need.BOOK) } else if (series.volumeAvailable && volumeProxy == null && bars.takeLast(50).let { b -> b.isNotEmpty() && b.all { it.boughtVolume != null } }) add(Need.SIDES)
             if (positions != null || crowd.isNotEmpty()) add(Need.POSITIONS)
             if (idea != null) add(Need.PLAN)
             if (account != null) add(Need.ACCOUNT)
@@ -109,7 +116,8 @@ class EngineInput private constructor(
             account: AccountState? = null, research: ResearchState? = null,
         ): EngineInput {
             val barMs = series.timeframe.minutes * 60_000L
-            val known = asOfMs - series.publicationLagMs
+            require(series.publicationLagMs >= 0L) { "A market cannot publish a finished bar before its close." }
+            val known = Math.subtractExact(asOfMs, series.publicationLagMs)
             var end = series.candles.size
             while (end > 0 && series.candles[end - 1].openTimeEpochMs + barMs > known) end--
             val from = maxOf(0, end - MAX_BARS)
@@ -117,7 +125,7 @@ class EngineInput private constructor(
             return EngineInput(cut, asOfMs, forming?.takeIf { it.openTimeEpochMs <= asOfMs && it.openTimeEpochMs + barMs > known },
                 flow?.takeIf { it.asOfMs <= asOfMs && asOfMs - it.asOfMs <= FLOW_FRESH_MS && it.instrument.symbol == series.symbol },
                 positions?.takeIf { it.report.publishedAtMs <= asOfMs }, crowd.filter { it.knownMs <= asOfMs && it.head.usable }.sortedBy { it.knownMs },
-                spreadPct, usualSpreadPct, quoteAtMs?.takeIf { it <= asOfMs }, news, idea, account?.takeIf { it.asOfMs <= asOfMs }, research?.takeIf { it.asOfMs <= asOfMs })
+                spreadPct.takeIf { quoteAtMs == null || quoteAtMs <= asOfMs }, usualSpreadPct, quoteAtMs?.takeIf { it <= asOfMs }, news, idea, account?.takeIf { it.asOfMs <= asOfMs }, research?.takeIf { it.asOfMs <= asOfMs })
         }
     }
 }
@@ -129,6 +137,8 @@ enum class Certainty(val label: String) { TENTATIVE("May still change"), CONFIRM
 enum class Family(val label: String) {
     TREND("Direction of the price"), LEVEL("Reaction at a price"), VALUE("Where volume was traded"), AGGRESSION("Who takes the price"), BOOK("Orders in the book"),
     POSITIONS("Positions of others"), STATISTICS("Tested chances"),
+    /** All engines that FOT found by itself. Ten that are alike are still one voice. */
+    FOUND("Found engines"),
 }
 
 data class Evidence(
@@ -153,6 +163,9 @@ data class Evidence(
     /** Evidence that it was made from. */
     val parents: List<String> = emptyList(),
 ) {
+    /** Who said it, for the owner. */
+    val speaker: String get() = if (family == Family.FOUND) "Found by FOT" else "${engine.number}, ${engine.label}"
+
     init { require(clarity in 0.0..1.0 && knownMs >= eventMs) { "Evidence $kind of $engine has impossible values." } }
 
     companion object {

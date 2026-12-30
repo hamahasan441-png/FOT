@@ -56,6 +56,17 @@ class ChartDataset internal constructor(
         }
     }
 
+    /** A Lab pane cannot page out of its authorized slice. It can narrow or reconstruct these
+     * prices from the same feed but cannot add bars or change their timestamps. */
+    internal fun researchWindow(bars: List<Candle>, source: String, from: Long, end: Long, costs: ExecutionCosts): ChartDataset {
+        require(bars.isNotEmpty() && from <= bars.first().openTimeEpochMs && bars.last().openTimeEpochMs <= end && end < limitMs)
+        val start = series.candles.binarySearchBy(bars.first().openTimeEpochMs) { it.openTimeEpochMs }
+        require(start >= 0 && bars.indices.all { bars[it].openTimeEpochMs == series.candles.getOrNull(start + it)?.openTimeEpochMs })
+        val snapshot = base.with(series.timeframe, bars, source)
+        return ChartDataset(instrument, series.copy(candles = bars), costs, limitMs, end,
+            maxOf(firstMs, from), minOf(lastMs, end), snapshot, provenance)
+    }
+
     /** What a report says about [bars] of this dataset. */
     fun provenanceOf(bars: List<Candle>, timeframe: Timeframe): DatasetProvenance = provenance.copy(
         fingerprint = DatasetFingerprint.v2(bars, timeframe.minutes, series.volumeAvailable), fingerprintVersion = 2,
@@ -98,7 +109,10 @@ object ChartDatasets {
      * [developmentLimit] gives the first reserved time of a dataset, or null when that cannot be checked. With [untilMs]
      * the chart gets the bars until this open time, and at most [most] of them. Reads a file.
      */
-    fun load(catalog: DatasetCatalog, datasetId: String, untilMs: Long? = null, most: Int = MAX_BARS, developmentLimit: (String) -> Long?): ProviderResult<ChartDataset> {
+    fun load(catalog: DatasetCatalog, datasetId: String, untilMs: Long? = null, most: Int = MAX_BARS, developmentLimit: (String) -> Long?): ProviderResult<ChartDataset> =
+        loadFrom(catalog, datasetId, Long.MIN_VALUE, untilMs, most, developmentLimit)
+
+    internal fun loadFrom(catalog: DatasetCatalog, datasetId: String, fromMs: Long, untilMs: Long?, most: Int, developmentLimit: (String) -> Long?): ProviderResult<ChartDataset> {
         fun no(code: String, message: String) = ProviderResult.Failure(code, message)
         val manifest = catalog.get(datasetId) ?: return no("DATASET_UNAVAILABLE", "Dataset $datasetId is not in the catalog.")
         val timeframe = manifest.resolution.timeframe ?: return no("NO_BARS", "The dataset has single events and no bars.")
@@ -107,7 +121,7 @@ object ChartDatasets {
         val last = minOf(manifest.timeRangeUtc.lastEventMs, if (limit == Long.MAX_VALUE) limit else limit - step)
         val end = minOf(last, untilMs ?: Long.MAX_VALUE)
         // A market with short sessions has far fewer bars than its clock time allows.
-        val load = CatalogSeriesProvider(catalog).loadRange(datasetId, end - most * 8L * step, end)
+        val load = CatalogSeriesProvider(catalog).loadRange(datasetId, maxOf(fromMs, end - most * 8L * step), end)
         val found = when (load) {
             is CatalogLoad.Found -> load
             is CatalogLoad.Unreadable -> return no("UNREADABLE", "The dataset cannot be read: ${load.reason}.")

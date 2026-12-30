@@ -202,7 +202,15 @@ class MasterAiChatTest {
         assertNull("no market is named, so nothing starts", c.mission)
         assertEquals(ChatActionKind.START_RESEARCH, question.actions.single().kind)
 
-        val started = ask(c, "Research gold on M5 and find a trend rule")
+        val plan = ask(c, "Research gold on M5 and find a trend rule")
+        assertNull("A clear instruction is still only a proposal", c.mission)
+        assertTrue(plan.missionId.isEmpty())
+        rule.onAllNodesWithTag("chat_action_start_research")[0].performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertNull(c.mission)
+        click("mission_start")
+        waitUntil { c.mission != null }
+        val started = c.chat.messages.last()
         assertEquals(c.mission!!.id, started.missionId)
         rule.onNodeWithTag("chat_mission_${started.missionId}").assertExists()
         waitUntil { !c.missionRunning && c.mission?.state == MissionState.NEEDS_DATA }
@@ -212,6 +220,76 @@ class MasterAiChatTest {
         assertEquals("a question comes first", MissionState.NEEDS_DATA, c.mission!!.state)
         click("chat_action_cancel_mission")
         waitUntil { c.mission?.state == MissionState.CANCELLED }
+    }
+
+    @Test fun disablingTheLevelPresetPreservesOwnerReviewAndOfflineResearch() {
+        val dir = temp.newFolder()
+        val before = controller(dir)
+        assertTrue(before.power.change(before.power.rules.copy(levelStudies = false)))
+        val c = controller(dir)
+        assertFalse(c.power.rules.levelStudies)
+        show(c)
+        val proposal = ask(c, "Research XAUUSD on M5 for a support bounce or break")
+        assertNull(c.mission)
+        assertEquals(ChatActionKind.START_RESEARCH, proposal.actions.single().kind)
+        click("chat_action_start_research")
+        rule.onNodeWithTag("mission_levels").assertDoesNotExist()
+        rule.onNodeWithTag("level_resources").assertDoesNotExist()
+        click("mission_start")
+        waitUntil { !c.missionRunning && c.mission?.state == MissionState.NEEDS_DATA }
+        val m = c.mission!!
+        assertNull(m.levelRequest)
+        assertTrue(c.missions.all { it.id == m.id })
+        assertEquals(m.id, c.chat.messages.last().missionId)
+        assertEquals(0, sent + researchAsked)
+    }
+
+    @Test fun soraniLevelStudyNeedsAnOwnerAndKeepsTheSameIdAfterRestart() {
+        val home = temp.newFolder()
+        val c = controller(home)
+        val first = 1_600_000_200_000L
+        val csv = "timestamp,open,high,low,close,volume\n" + (0 until 5000).joinToString("\n") { i ->
+            val x = 1700 + 2 * kotlin.math.sin(i * 0.0201) + kotlin.math.sin(i * 0.31)
+            "${first + i * 300_000L},$x,${x + 0.1},${x - 0.1},$x,100"
+        }
+        val source = CsvImportRequest(instrument = "XAUUSD", assetClass = AssetClass.METAL, venue = "TEST", source = "fixture",
+            licence = DatasetLicence.PUBLIC_TERMS, timeframe = Timeframe.M5, volumeSemantics = DatasetVolumeSemantics.SYNTHETIC,
+            isSynthetic = true, instrumentType = InstrumentType.SYNTHETIC)
+        assertTrue(CsvDatasetImporter(c.datasetCatalog!!).import(csv.byteInputStream(), source) is ImportResult.Success)
+        val chart = c.terminal.state.activePane()
+        show(c)
+        val goal = "لەسەر گۆڵد XAUUSD بە M5 بپشکنە ئایا پێش گەیشتنی نرخ بە زۆنی پشتگیری یان بەرگری دەتوانین گەڕانەوە یان شکاندن پێشبینی بکەین. دواتر بپشکنە چاوەڕوانی پشتڕاستکردنەوە دوای خەرجییەکان سوودی هەیە یان نا."
+        val plan = ask(c, goal)
+        assertEquals(ChatActionKind.START_RESEARCH, plan.actions.single().kind)
+        assertNull(c.mission)
+        click("chat_action_start_research")
+        rule.onNodeWithTag("level_synthetic").assertExists()
+        rule.onNodeWithTag("mission_start").assertIsNotEnabled()
+        assertTrue(c.missions.isEmpty())
+        click("level_explore_import")
+        click("level_price_BID")
+        rule.onNodeWithTag("level_spread").performTextReplacement("20")
+        waitUntil { rule.onAllNodesWithTag("level_prerequisite").fetchSemanticsNodes().isEmpty() }
+        click("mission_start")
+        waitUntil { c.mission?.over == true && !c.missionRunning }
+        val result = c.mission!!
+        assertEquals(result.message, MissionState.COMPLETE, result.state)
+        assertEquals(goal, result.levelRun!!.plan.originalGoal)
+        assertTrue(result.levelRun!!.plan.synthetic)
+        assertNull(result.holdout)
+        assertEquals(0, sent + researchAsked)
+        assertEquals(result.id, c.chat.messages.last().missionId)
+        assertEquals(chart, c.terminal.state.activePane())
+        rule.runOnIdle { c.chat.act(plan, plan.actions.single()) }
+        assertEquals(1, c.missions.size)
+        val back = controller(home)
+        back.loadMissions()
+        waitUntil { back.missions.size == 1 }
+        rule.runOnIdle { back.chat.send("بەڵگەی توێژینەوە") }
+        waitUntil { back.chat.messages.lastOrNull()?.missionId == result.id && back.chat.messages.last().evidence.isNotEmpty() }
+        assertTrue("دەستکرد" in back.chat.messages.last().text)
+        assertEquals(result.reportHash, back.missions.single().reportHash)
+        assertEquals(0, sent + researchAsked)
     }
 
     @Test

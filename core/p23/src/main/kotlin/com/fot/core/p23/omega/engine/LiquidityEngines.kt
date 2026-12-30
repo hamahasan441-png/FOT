@@ -86,7 +86,7 @@ enum class SweepKind(val label: String) { SWEEP("Sweep"), FAILED_BREAKOUT("Faile
 
 /** [side] is where the price turned to. [extreme] is the end of the move beyond the level. */
 data class SweepEvent(val kind: SweepKind, val side: Direction, val levelMs: Long, val atMs: Long, val knownMs: Long, val level: Double, val extreme: Double, val index: Int, val barsBeyond: Int)
-data class SweepReading(val events: List<SweepEvent>)
+data class SweepReading(val events: List<SweepEvent>, val reviews: List<SweepReview> = emptyList())
 
 /**
  * A sweep goes beyond a swing and closes back inside the same bar. A failed breakout closes beyond it and comes back
@@ -142,7 +142,10 @@ object SweepEngine : OmegaEngine<SweepReading>(EngineId.SWEEPS, 1, setOf(Need.BA
             val base = when (e.kind) { SweepKind.SWEEP -> 0.45; SweepKind.FAILED_BREAKOUT -> 0.55; SweepKind.RECLAIM -> 0.4 }
             out += evidence(x, e.kind.name, e.side, base * (1 - age / 30.0), Family.LEVEL, e.atMs, e.knownMs, "${e.kind.label} at ${priceText(e.level)}. The price turned ${sideWord(e.side)}.", e.level, e.extreme)
         }
-        return Computed(SweepReading(events.takeLast(40)), out, "On real crypto candles from 2018 to 2024 the price turned after sweeps no more often than by luck.")
+        // Preserve the registered engine's original evidence and its vote. Reviews are context only.
+        val recent = events.takeLast(40)
+        val reviews = recent.filter { it.kind != SweepKind.RECLAIM }.map { SweepFollowThrough.review(x, it) }
+        return Computed(SweepReading(recent, reviews), out, "On real crypto candles from 2018 to 2024 the price turned after sweeps no more often than by luck.")
     }
 
     /** The evidence of an event, for engines that build on it. */
@@ -217,12 +220,12 @@ object TrapEngine : OmegaEngine<TrapReading>(EngineId.TRAPS, 1, setOf(Need.BARS)
             val from = max(0, e.index - e.barsBeyond)
             val stretch = bars.subList(from, e.index + 1)
             // Those who bought the breakout are on the wrong side now.
-            if (x.series.volumeAvailable && stretch.all { it.boughtVolume != null }) {
+            if (x.series.volumeAvailable && x.volumeProxy == null && stretch.all { it.boughtVolume != null }) {
                 val lean = stretch.sumOf { 2 * it.boughtVolume!! - it.volume } / stretch.sumOf { it.volume }.coerceAtLeast(1e-12)
                 if (if (long) lean < -0.1 else lean > 0.1) signs += "Market orders went the way of the breakout"
             }
             val usual = bars.subList(max(0, from - 20), from).map { it.volume }.takeIf { it.size >= 10 }?.average()
-            if (x.series.volumeAvailable && usual != null && usual > 0 && stretch.maxOf { it.volume } > 1.5 * usual) signs += "The breakout had much volume"
+            if (x.series.volumeAvailable && usual != null && usual > 0 && stretch.maxOf { it.volume } > 1.5 * usual) signs += x.volumeProxy?.let { "$it rose during the breakout" } ?: "The breakout had much volume"
             if (signs.size >= 2) found += TrapCandidate(e.side, e.atMs, e.knownMs, e.level, e.extreme, signs) to e
         }
         val out = found.takeLast(2).filter { (c, e) ->

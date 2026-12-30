@@ -3,6 +3,8 @@ package com.fot.core.p23.omega.ai
 import com.fot.core.p23.agent.exam.AgentExam
 import com.fot.core.p23.agent.loop.AgentModel
 import com.fot.core.p23.agent.loop.AgentPrompt
+import com.fot.core.p23.agent.loop.ProviderText
+import com.fot.core.p23.agent.loop.sanitized
 import com.fot.core.p23.agent.loop.AgentReply
 import com.fot.core.p23.agent.loop.AgentWire
 import com.fot.core.p23.ai.AiMessage
@@ -113,6 +115,7 @@ class AiSession internal constructor(
             secret = key
             if (key.size !in 16..512 || key.any { it.toInt() !in 33..126 }) return problem("The saved key is not valid.")
             if (cancelled.get()) return problem(CANCELLED)
+            if (String(key, Charsets.US_ASCII) in payload) return problem("The request contains protected credentials.")
             val booking = ledger.reserve(id, most, offer.capUsd)
             if (booking is QxBudgetLedger.Result.Blocked) return problem(booking.reason)
             reserved = most
@@ -145,7 +148,7 @@ class AiSession internal constructor(
         401, 403 -> "${ref.provider.label} denied access. Check the key and what it may use."
         404 -> "${ref.provider.label} does not know the model ${ref.id}, or this key may not use it."
         in BUSY -> "${ref.provider.label} is busy, or the limit of this key is reached (${e.status})." + if (e.waitMs > 0) " It asks to wait ${(e.waitMs + 999) / 1000} seconds." else ""
-        else -> "${ref.provider.label} refused the request (${e.status})." + if (e.detail.isEmpty() || key != null && String(key, Charsets.US_ASCII) in e.detail) "" else " It says: ${e.detail}"
+        else -> "${ref.provider.label} refused the request (${e.status})." + if (e.detail.isEmpty() || key != null && String(key, Charsets.US_ASCII) in e.detail) "" else " It says: ${ProviderText.clean(e.detail).take(300)}"
     }
 
     /** The model for one task after the owner agreed to [offer]. [spent] is what the task reserved earlier. */
@@ -154,7 +157,8 @@ class AiSession internal constructor(
         override fun cancel() = this@AiSession.cancel()
 
         @Synchronized override fun ask(requestId: String, prompt: AgentPrompt): AgentReply {
-            val r = transmit(requestId, offer, used, AiPrompt(prompt.system, prompt.user, prompt.tools), progress)
+            val safe = prompt.sanitized()
+            val r = transmit(requestId, offer, used, AiPrompt(safe.system, safe.user, safe.tools), progress)
             used += r.reserved
             return when (r) {
                 is Sent.Answer -> when {
@@ -167,7 +171,7 @@ class AiSession internal constructor(
         }
     }
 
-    private fun prompt(messages: List<AiMessage>) = messages.partition { it.role == "system" }.let { (rules, rest) -> AiPrompt(rules.joinToString("\n") { it.content }, rest.joinToString("\n") { it.content }) }
+    private fun prompt(messages: List<AiMessage>) = messages.partition { it.role == "system" }.let { (rules, rest) -> AiPrompt(rules.joinToString("\n") { ProviderText.clean(it.content) }, rest.joinToString("\n") { ProviderText.clean(it.content) }) }
 
     /** One answer in JSON, or null after [problem] got the reason. */
     private fun once(offer: AiOffer.Ready, messages: List<AiMessage>, progress: (AiProgress) -> Unit, problem: (String) -> Unit): String? =

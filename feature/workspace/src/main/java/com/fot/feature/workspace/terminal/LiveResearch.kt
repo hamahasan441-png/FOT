@@ -90,6 +90,10 @@ class LiveResearch(settingsFile: File? = null, journalFolder: File? = null) {
     /** Shows a dataset until a time on the chart, unless it is there already. The controller that reads datasets sets it. */
     var openMarket: (market: LiveMarket, untilMs: Long?) -> Unit = { _, _ -> }
 
+    /** Null terminal asks about automatic navigation. Lab-only work never navigates the owner. */
+    var mayShow: (String, TerminalController?) -> Boolean = { _, _ -> true }
+    fun visibleOn(terminal: TerminalController): Boolean = scene?.runId?.let { mayShow(it, terminal) } ?: true
+
     /** Returns false when the choice could not be stored. It counts until the app ends. */
     fun change(next: AiVisualSettings): Boolean {
         settings = next
@@ -159,7 +163,7 @@ class LiveResearch(settingsFile: File? = null, journalFolder: File? = null) {
     /** Brings the chart to the front once for a run, and shows each of its markets once. The owner may leave again. */
     private fun call(run: Run) {
         val s = run.scene ?: return
-        if (!settings.liveView || !settings.openChart || !run.byOwner || !run.asked || s.state == RunState.DONE) return
+        if (!mayShow(run.id, null) || !settings.liveView || !settings.openChart || !run.byOwner || !run.asked || s.state == RunState.DONE) return
         val market = s.market ?: return
         if (run.opened?.sameAs(market) == true) return
         val first = run.opened == null
@@ -171,6 +175,7 @@ class LiveResearch(settingsFile: File? = null, journalFolder: File? = null) {
     /** Moves the chart to the bars that are tested now, unless the owner took it. */
     fun follow(terminal: TerminalController, nowMs: Long) {
         val s = scene ?: return
+        if (!mayShow(s.runId, terminal)) return
         val hands = terminal.movesByHand
         if (following?.first != s.runId) { following = s.runId to hands; follows = true }
         if (follows && following?.second != hands) follows = false
@@ -226,7 +231,7 @@ fun LiveResearchPulse(live: LiveResearch, terminal: TerminalController? = null, 
         do {
             val now = withFrameMillis { it }
             live.poll(now)
-            if (terminal != null) { live.look(now, terminal.liveMarket(), wide); live.follow(terminal, now) }
+            if (terminal != null && live.visibleOn(terminal)) { live.look(now, terminal.liveMarket(), wide); live.follow(terminal, now) }
             // Only the active chart needs the cursor cadence. Other surfaces show event summaries.
             delay(when {
                 live.running == 0 -> REST_MS

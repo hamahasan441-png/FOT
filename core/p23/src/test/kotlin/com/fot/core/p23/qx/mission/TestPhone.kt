@@ -37,7 +37,7 @@ internal class TestPhone(val dir: File, private val stored: () -> Long = { 0L },
     val catalog = FileDatasetCatalog(File(dir, "catalog"))
     val missions = MissionStore(File(dir, "missions"))
     val bridge = QxResearchBridge(DatasetSourceResolver(CatalogSeriesProvider(catalog)))
-    val plans = QxFrozenPlanStore(File(dir, "plans"), bridge, missions::developmentLimit, catalog::sameBars)
+    val plans = QxFrozenPlanStore(File(dir, "plans"), bridge, missions::developmentLimit, catalog::researchScope, catalog::coverageEnd)
     val memory = ResearchMemoryStore(File(dir, "memory.json")) { now() }
     val experiments = ImmutableExperimentStore(File(dir, "experiments.json"))
     val trials = TrialRegistry(File(dir, "trials.jsonl")) { 1L }
@@ -46,9 +46,10 @@ internal class TestPhone(val dir: File, private val stored: () -> Long = { 0L },
     var asked = ArrayList<String>()
     var answer: () -> QxDiscoveryResult = { QxDiscoveryResult.Blocked("no model") }
     val artifacts = ArtifactFactory(File(dir, "artifacts.json"), { AgentToolCatalog.all }) { now() }
+    val calendar = com.fot.core.p23.marketdata.news.EconomicCalendar(File(dir, "news-revisions.json"), now)
     val runner = MissionRunner(missions, catalog, bridge, plans, experiments, memory, trials, { KnowledgeSearchResult(emptyList(), 0, emptyMap()) },
         runPlan = { id, token -> plansRun++; bridge.run((plans.restore(id) as QxPlanResult.Ready).prepared, protocol, ProtocolRunOptions(cancellation = token)) },
-        propose = { _, _, goal -> asked += goal; answer() }, nowMs = now, artifacts = artifacts, searches = SearchStore(File(dir, "searches")), storedBytes = stored)
+        propose = { _, _, goal -> asked += goal; answer() }, nowMs = now, artifacts = artifacts, searches = SearchStore(File(dir, "searches")), storedBytes = stored, calendar = calendar)
 
     fun open() = TestPhone(dir, stored, now)
 
@@ -57,21 +58,24 @@ internal class TestPhone(val dir: File, private val stored: () -> Long = { 0L },
      * any more. With [falls] they lose about half of their value from there on, so supports break.
      */
     fun import(bars: Int, pull: Double, seed: Long, calmFrom: Int = bars, synthetic: Boolean = false, name: String = "XAUUSD", falls: Boolean = false,
-        timeframe: Timeframe = Timeframe.M5, asset: AssetClass = AssetClass.METAL,
+        timeframe: Timeframe = Timeframe.M5, asset: AssetClass = AssetClass.METAL, runs: Boolean = false,
     ): String {
         val interval = timeframe.minutes * 60_000L
         val first = start - start % interval
         val random = Random(seed)
         var price = 1_000.0
+        var way = 0.0
         val text = StringBuilder("timestamp,open,high,low,close,volume\n")
         for (i in 0 until bars) {
             val open = price
             var high = price
             var low = price
+            if (runs && i >= calmFrom && (way == 0.0 || random.nextInt(60) == 0)) way = if (random.nextBoolean()) 0.08 else -0.08
             repeat(12) {
                 val noise = 0.5 * random.nextGaussian()
                 price += when {
                     i < calmFrom -> noise - pull * (price - 1_000.0)
+                    runs -> price / 1_000 * (noise + way)
                     falls -> price / 1_000 * (noise - 0.0025)
                     else -> noise
                 }

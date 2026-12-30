@@ -281,10 +281,16 @@ class ChatAnswers(private val language: ChatLanguage) {
         missionId = missionId,
     )
 
-    fun researchQuestion(goal: ResearchGoal) = Draft(
-        say("Do you want me to start this research? I read: ", "دەتەوێت ئەم توێژینەوەیە دەست پێ بکەم؟ وا تێگەیشتم: ") + understood(goal) + ".",
-        actions = listOf(ChatAction(ChatActionKind.START_RESEARCH, say("Start the research", "توێژینەوە دەست پێ بکە"), goal.text)),
-    )
+    fun researchQuestion(goal: ResearchGoal): Draft {
+        val levels = com.fot.core.p23.qx.mission.levels.LevelRequest.suggested(goal)
+        val message = if (levels) say(
+            "Proposed XAUUSD M5 study. Predict bounce or break before the first touch, then test confirmation after costs. Review the feed, UTC dates and previous exposure. Nothing has started.",
+            "پێشنیاری توێژینەوەی ⁦XAUUSD M5⁩. پێش یەکەم بەرکەوتن گەڕانەوە یان شکاندن هەڵدەسەنگێنین، دواتر کاریگەریی چاوەڕوانی پشتڕاستکردنەوە دوای خەرجی. سەرچاوە، بەروار و بەکارهێنانی پێشووی داتا بپشکنە. هێشتا هیچ کارێک دەستی پێ نەکردووە."
+        ) else say("Proposed research · ", "پێشنیاری توێژینەوە · ") + understood(goal) +
+            say(". Review the data and limits before starting.", ". پێش دەستپێکردن داتا و سنوورەکان بپشکنە.")
+        return Draft(message, actions = listOf(ChatAction(ChatActionKind.START_RESEARCH,
+            say("Review research plan", "پلانی توێژینەوە ببینە"), goal.text)))
+    }
 
     fun deepResearchPlan(request: ResearchGoal, settings: MasterAiSettings): Draft {
         val goal = request.forMission()
@@ -349,6 +355,36 @@ class ChatAnswers(private val language: ChatLanguage) {
     }
 
     fun mission(m: ResearchMission, running: Boolean): Draft {
+        if (m.levelRequest != null) {
+            val report = com.fot.core.p23.qx.mission.levels.LevelReport
+            val v = m.levelRun?.validation
+            val summary = report.snapshot(m)
+            val text = if (language == ChatLanguage.ENGLISH) summary else buildString {
+                append("توێژینەوەی ⁦${m.goal.market} M5⁩ · ")
+                append(when {
+                    m.waitsForOwner -> "چاوەڕێی ڕەزامەندیی تۆیە"
+                    m.queued -> "لە ڕیزدایە"
+                    m.state == MissionState.WAITS -> "چاوەڕێی سەرچاوەی مۆبایلە"
+                    m.state == MissionState.PAUSED -> "وەستێنراوە"
+                    m.state == MissionState.CANCELLED -> "هەڵوەشێنراوەتەوە"
+                    running -> "لە جێبەجێکردندایە"
+                    m.state == MissionState.COMPLETE && m.levelRun?.final?.passed == true -> "هەڵسەنگاندنی مێژوویی تێپەڕی. هیچ ڕێسایەک چالاک نەکرا."
+                    m.state == MissionState.COMPLETE -> "سوودێکی باوەڕپێکراو نەسەلمێنرا."
+                    else -> "چاوەڕێی داتا یان بڕیاری تۆیە"
+                })
+                append(" · ${m.usedMs / 1000} چرکە · ${m.aiRequests} داواکاریی مۆدێل")
+                m.levelRun?.let { append(" · ${it.receipts.size}/${it.plan.schedule.folds.size} پەنجەرە") }
+                if (m.holdout == null) append(" · بەشی کۆتایی داخراوە.")
+                if (m.levelRun?.plan?.synthetic == true) append(" داتای دەستکرد.")
+            }
+            val facts = listOf(summary, m.goal.text, m.log.lastOrNull()?.summary.orEmpty()) + v?.failures.orEmpty()
+            return Draft(text, "mission:${m.id}", facts.filter { it.isNotBlank() }.distinct().take(10).mapIndexed { i, fact ->
+                ChatEvidence("E${i + 1}", "mission:${m.id}", fact)
+            }, missionId = m.id)
+        }
+        if (m.waitsForOwner || m.queued) return Draft(if (m.waitsForOwner)
+            say("This proposal awaits your Start Research action.", "ئەم پێشنیارە چاوەڕێی دەستپێکردنە لەلایەن تۆوە.")
+            else say("This mission is queued.", "ئەم توێژینەوەیە لە ڕیزدایە."), missionId = m.id)
         val done = m.log.size
         val text = when {
             m.state == MissionState.COMPLETE -> completedResearch(m)

@@ -21,7 +21,10 @@ import com.fot.core.p23.agent.loop.AgentTaskState
 import com.fot.core.p23.agent.loop.AgentTaskStore
 import com.fot.core.p23.agent.loop.EvidenceState
 import com.fot.core.p23.agent.loop.FotAgentTools
+import com.fot.core.p23.agent.loop.TaskAccess
+import com.fot.core.p23.agent.loop.TaskMandate
 import com.fot.core.p23.agent.loop.ToolRun
+import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.agent.loop.WorldFact
 import com.fot.core.p23.omega.ai.AiModelRef
 import com.fot.core.p23.omega.ai.AiProgress
@@ -45,7 +48,7 @@ sealed interface AgentPrice {
  */
 class MasterAiTasks internal constructor(private val controller: AutonomousController, private val chat: MasterAiChat, private val store: AgentTaskStore, private val nowMs: () -> Long) {
     /** A task that waits for the consent of the owner. */
-    class Offer(val task: AgentTask, val price: AgentPrice.Offer)
+    class Offer(val task: AgentTask, val price: AgentPrice.Offer, val limit: String)
 
     var tasks: List<AgentTask> by mutableStateOf(emptyList())
         private set
@@ -101,13 +104,33 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         notice = null
         ask(id) {
             val market = tools.market() ?: return@ask AgentPrice.None("The chart shows no bars.") to null
-            quote(s.taskRequests).let { p -> p to AgentTask(id, goal.trim(), s.model, market, AgentLimits(requests = s.taskRequests, toolCalls = 2 * s.taskRequests, usd = (p as? AgentPrice.Offer)?.atMostUsd?.toPlainString() ?: "0"), nowMs(), questionId = questionId) }
+            quote(s.model, s.taskRequests, s.limitUsd).let { p -> p to AgentTask(id, goal.trim(), s.model, market, AgentLimits(requests = s.taskRequests, toolCalls = 2 * s.taskRequests, usd = (p as? AgentPrice.Offer)?.atMostUsd?.toPlainString() ?: "0"), nowMs(), questionId = questionId) }
         }
     }
 
-    private fun quote(requests: Int): AgentPrice = runCatching { chat.connection?.agent?.invoke(chat.settings.model, requests, chat.settings.limitUsd) }.noted("Cost of an AI task").getOrNull() ?: AgentPrice.None("The AI provider cannot be reached.")
+    private fun quote(model: String, requests: Int, limit: String): AgentPrice = runCatching { chat.connection?.agent?.invoke(model, requests, limit) }.noted("Cost of an AI task").getOrNull() ?: AgentPrice.None("The AI provider cannot be reached.")
+
+    private fun current(task: AgentTask): Boolean {
+        val settings = chat.settings
+        if (!settings.ready || task.model != settings.model) return false
+        val contract = task.mandate ?: return true // Older tasks always receive a new offer.
+        val access = contract.access
+        return contract.matches(task) && access.account == settings.taskReadsAccount &&
+            access.chartNames == settings.taskReadsChart && access.phoneLimitUsd == settings.limitUsd &&
+            access.ownerNoteHash == Hashing.sha256(settings.about)
+    }
+
+    private fun compatible(task: AgentTask, price: AgentPrice.Offer, limit: String): Boolean {
+        val contract = task.mandate
+        val total = task.limits.usd.toBigDecimalOrNull() ?: return false
+        return current(task) && task.model == price.model && chat.settings.limitUsd == limit &&
+            price.requests == task.requestsLeft && price.atMostUsd.signum() >= 0 &&
+            task.reservedUsd + price.atMostUsd <= total &&
+            (contract == null || price.provider == contract.access.endpoint)
+    }
 
     private fun ask(id: String, make: () -> Pair<AgentPrice, AgentTask?>) {
+        val limit = chat.settings.limitUsd
         working = id
         offer = null
         worker.execute {
@@ -116,7 +139,9 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
                 working = null
                 val price = made.first
                 val task = made.second
-                if (price is AgentPrice.Offer && task != null) offer = Offer(task, price) else notice = (price as? AgentPrice.None)?.reason
+                if (price is AgentPrice.Offer && task != null) {
+                    if (compatible(task, price, limit)) offer = Offer(task, price, limit) else notice = SCOPE_CHANGED
+                } else notice = (price as? AgentPrice.None)?.reason
             }
         }
     }
@@ -128,25 +153,35 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         val o = offer ?: return
         if (working != null) return
         offer = null
+        if (!compatible(o.task, o.price, o.limit) || tasks.any { it.id == o.task.id && it != o.task }) {
+            notice = SCOPE_CHANGED
+            return
+        }
+        val s = chat.settings
+        val access = TaskAccess(o.price.provider, s.taskReadsAccount, s.taskReadsChart, o.limit, tools.permitted(), Hashing.sha256(s.about))
+        val authorized = if (o.task.mandate == null) o.task.copy(mandate = TaskMandate.freeze(o.task, access)) else o.task
         val model = runCatching { o.price.open { p -> controller.publish { if (working == o.task.id) progress = p } } }.getOrElse { notice = "The AI provider cannot be reached."; return }
         agreed = o.task.id to model
-        run(o.task, model)
+        run(authorized, model)
     }
 
     /** Goes on with a paused task. After a restart of the app the rest of it gets a new price first. */
     fun goOn(task: AgentTask) {
         if (working != null || task.state.finished || task.state == AgentTaskState.ASKS) return
         notice = null
+        if (!current(task) || tasks.firstOrNull { it.id == task.id } != task) { notice = SCOPE_CHANGED; return }
         val model = agreed?.takeIf { it.first == task.id }?.second
         if (model != null) return run(task, model)
         if (task.requestsLeft < 1) { notice = "No request of this task is left."; return }
-        ask(task.id) { quote(task.requestsLeft) to task }
+        val limit = chat.settings.limitUsd
+        ask(task.id) { quote(task.model, task.requestsLeft, limit) to task }
     }
 
     fun answer(task: AgentTask, text: String) {
-        if (working != null || text.isBlank() || task.state != AgentTaskState.ASKS) return
+        if (working != null || text.isBlank() || task.state != AgentTaskState.ASKS || tasks.none { it == task }) return
         val next = AgentRunner.answered(task, text)
         put(next)
+        worker.execute { store.save(next) }
         goOn(next)
     }
 
@@ -231,7 +266,8 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
         working = task.id
         controller.latestWork = task.id
         put(task)
-        val next = AgentRunner(model, tools, store::save, nowMs, show = { t -> controller.publish { put(t); progress = null } })
+        val next = AgentRunner(model, tools, store::save, nowMs, show = { t -> controller.publish { put(t); progress = null } },
+            stillAuthorized = ::current)
         runner = next
         worker.execute {
             val end = runCatching { controller.research.run(task.id, holdLimitMs = HOLD_LIMIT_MS, active = { task.id == working }) { next.run(withChart(task)) } }
@@ -267,6 +303,7 @@ class MasterAiTasks internal constructor(private val controller: AutonomousContr
     companion object {
         /** The longest time that the pace of the owner may add to one task. */
         private const val HOLD_LIMIT_MS = 60_000L
+        private const val SCOPE_CHANGED = "The model, endpoint, permissions, task or price changed. Restore the agreed settings or start a new task."
         private val NO_STEP = setOf("DrawOnChart", "RemoveDrawing", "SaveFormula", CREATE, DOWNLOAD) + FotAgentTools.VIEW + FotAgentTools.PRIVATE
         private const val CREATE = "CreateMission"
         private const val DOWNLOAD = "SuggestDownload"

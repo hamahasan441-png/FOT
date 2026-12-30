@@ -28,7 +28,7 @@ object ChatRouter {
         "چی", "بۆچی", "چۆن", "کام", "کامە", "ئایا", "کەی", "لەکوێ", "چەند")
     private val researchVerbs = setOf("research", "investigate", "discover", "study", "develop", "explore")
     private val researchPhrases = listOf("find out", "find a strategy", "build a strategy", "create a strategy", "test whether")
-    private val researchKurdish = listOf("بکۆڵەرەوە", "بکۆڵرەوە", "توێژینەوە بکە", "توێژینەوە لە", "لێکۆڵینەوە بکە", "لێکۆڵینەوە لە", "بدۆزەرەوە", "بدۆزەوە", "ستراتیژی دروست بکە", "ستراتیژییەک دروست بکە", "گەشە بدە", "گەشەپێبدە")
+    private val researchKurdish = listOf("بپشکنە", "بکۆڵەرەوە", "بکۆڵرەوە", "توێژینەوە بکە", "توێژینەوە لە", "لێکۆڵینەوە بکە", "لێکۆڵینەوە لە", "بدۆزەرەوە", "بدۆزەوە", "ستراتیژی دروست بکە", "ستراتیژییەک دروست بکە", "گەشە بدە", "گەشەپێبدە")
     private val pause = setOf("pause", "stop", "halt", "ڕابگرە", "رابگرە", "بوەستێنە", "بوەستە")
     private val goOn = setOf("continue", "resume", "بەردەوام", "بەردەوامبە")
     private val cancel = setOf("cancel", "abort", "هەڵبوەشێنەوە", "هەڵبوەشێنەرەوە", "هەڵیبوەشێنەوە", "هەڵیبوەشێنەرەوە", "هەڵیوەشێنەوە")
@@ -67,10 +67,17 @@ object ChatRouter {
         if (words.size <= 2 && first in help) return ChatIntent.Help
         if (!question) listOf(cancel to MissionCommand.CANCEL, pause to MissionCommand.PAUSE, goOn to MissionCommand.CONTINUE)
             .firstOrNull { (verbs, _) -> words.any { it in verbs } && words.all { it in verbs || it in beside } }?.let { return ChatIntent.Mission(it.second) }
+        if (listOf("what are you testing", "what is being tested", "why did the branch fail", "why did it fail",
+                "what remains", "how much did you use", "when does the data end", "research evidence", "mission evidence",
+                "چی تاقی دەکەیتەوە", "بۆچی شکستی هێنا", "چی ماوە", "بەڵگەی توێژینەوە", "ئەنجامی توێژینەوە").any { it in s })
+            return ChatIntent.Mission(MissionCommand.STATUS)
         if (words.size <= 8 && status.any { it in s }) return ChatIntent.Mission(MissionCommand.STATUS)
 
         val goal = ResearchGoal.parse(text, known)
         val named = goal.symbols.isNotEmpty()
+        if (com.fot.core.p23.qx.mission.levels.LevelRequest.suggested(goal) &&
+            ("بپشکنە" in s || "test whether" in s || "investigate" in s || "study" in s || "research" in s))
+            return ChatIntent.Research(goal, clear = !question)
         if (!question && goal.deepResearch) return ChatIntent.Research(goal, clear = false)
         if (first in researchVerbs || researchPhrases.any { s.startsWith(it) }) return ChatIntent.Research(goal, clear = named)
         if (!question && researchKurdish.any { it in s }) return ChatIntent.Research(goal, clear = named)

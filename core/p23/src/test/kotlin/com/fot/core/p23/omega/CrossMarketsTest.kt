@@ -81,6 +81,16 @@ class CrossMarketsTest {
         assertEquals(Direction.SHORT, split.side)
         assertTrue(split.chartWent)
         assertEquals("known when two bars after it have ended", chart[peak.index + 2].openTimeEpochMs + step, split.knownAtMs)
+        val publication = 750L
+        val delayed = other(held).copy(publicationLagMs = publication)
+        val available = EngineInput.at(x.series, x.asOfMs + publication)
+        assertEquals(split.copy(knownAtMs = split.knownAtMs + publication), CrossMarkets.read(available, listOf(delayed)).single().split)
+        // A single subsequent peer shock can destroy today's correlation. It cannot revoke a confirmed split.
+        val next = chart.last().copy(openTimeEpochMs = x.asOfMs)
+        val shock = held.last().copy(openTimeEpochMs = x.asOfMs, high = 1_000.0, close = 1_000.0)
+        val later = CrossMarkets.read(at(chart + next), listOf(other(held + shock))).single()
+        assertTrue(abs(later.basis.correlation!!) < CrossMarkets.ALIKE)
+        assertEquals(split, later.split)
         val without = WorldModel.read(x, EngineRuntime()).first
         val with = WorldModel.read(x, EngineRuntime(), beside).first
         assertEquals("it is context and no vote", without.verdict to without.reasons, with.verdict to with.reasons)

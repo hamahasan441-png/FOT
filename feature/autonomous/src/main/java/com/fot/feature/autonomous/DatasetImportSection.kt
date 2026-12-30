@@ -94,20 +94,20 @@ internal fun detectAssetClass(symbol: String, instrumentType: InstrumentType): A
  * full catalog workspace is W01.
  */
 @Composable
-internal fun DatasetImportSection(controller: AutonomousController, runAction: (() -> Unit) -> Unit) {
+internal fun DatasetImportSection(controller: AutonomousController, runAction: (() -> Unit) -> Unit, dukascopy: Boolean = false) {
     val colors = FotTheme.tokens.colors
     val context = LocalContext.current
     var licence by remember { mutableStateOf<DatasetLicence?>(null) }
     var synthetic by remember { mutableStateOf<Boolean?>(null) }
     var eventLevel by remember { mutableStateOf(false) }
     var timeframe by remember { mutableStateOf(controller.activeSeries().timeframe) }
-    var instrument by remember { mutableStateOf(controller.activeSeries().symbol) }
-    var venue by rememberSaveable { mutableStateOf("file") }
+    var instrument by remember { mutableStateOf(if (dukascopy) "XAUUSD" else controller.activeSeries().symbol) }
+    var venue by rememberSaveable { mutableStateOf(if (dukascopy) "Dukascopy" else "file") }
     var instrumentType by remember { mutableStateOf(InstrumentType.UNKNOWN) }
     var corporateActionAdjustment by remember { mutableStateOf(CorporateActionAdjustment.UNKNOWN) }
     var sourceRevision by rememberSaveable { mutableStateOf("") }
     var chosenAssetClass by remember { mutableStateOf<AssetClass?>(null) }
-    var volumeSemantics by remember { mutableStateOf(DatasetVolumeSemantics.UNKNOWN) }
+    var volumeSemantics by remember { mutableStateOf(if (dukascopy) DatasetVolumeSemantics.QUOTED else DatasetVolumeSemantics.UNKNOWN) }
     val assetClass = chosenAssetClass ?: detectAssetClass(instrument, instrumentType)
     var importing by remember { mutableStateOf(false) }
     val result = controller.lastDatasetImport
@@ -141,7 +141,7 @@ internal fun DatasetImportSection(controller: AutonomousController, runAction: (
 
     FotPanelSection( style = FotPanelStyle.CARD,
         title = "Historical datasets (file import)",
-        subtitle = "CSV, Parquet, a ZIP with CSV files or one Parquet file, or a ZIP with Dukascopy BI5 files in their folders (XAUUSD/2024/00/31/00h_ticks.bi5). Every row that is refused is counted and listed.",) {
+        subtitle = "Choose CSV, Parquet or ZIP. For Dukascopy BI5, keep the ZIP folders, for example XAUUSD/2024/00/31_ticks.bi5 (daily) or XAUUSD/2024/00/31/00h_ticks.bi5 (hourly). Month 00 is January. Check the symbol and select the bar interval.",) {
         Column(modifier = Modifier.fillMaxWidth().testTag("dataset_import"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Licence (required)", color = colors.textSecondary, style = FotTheme.tokens.type.caption)
             QuantActionRow {

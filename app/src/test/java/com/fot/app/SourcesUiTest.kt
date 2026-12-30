@@ -4,12 +4,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.marketdata.ProviderMatrix
@@ -19,6 +21,7 @@ import com.fot.feature.autonomous.AutonomousController
 import com.fot.feature.autonomous.QuantSettingsSections
 import com.fot.feature.autonomous.SettingsCategory
 import com.fot.feature.workspace.terminal.TerminalController
+import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +29,6 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
 
 /** The settings say what every source can really do, and show the bid and ask that is saved. */
 @RunWith(RobolectricTestRunner::class)
@@ -62,6 +64,9 @@ class SourcesUiTest {
         assertTrue(!shown("rithmic_pair_ES"))
     }
 
+    /** These buttons stand in a row that scrolls sideways, and a test scrolls only that one. */
+    private fun press(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick) }
+
     @Test fun `saved bid and ask are shown, checked and deleted after a second tap`() {
         val c = controller()
         val archive = c.quoteArchive!!
@@ -70,15 +75,15 @@ class SourcesUiTest {
         val tag = "XAUUSDfile"
         rule.setContent { FotTheme { Column(Modifier.verticalScroll(rememberScrollState())) { QuantSettingsSections(c, startOpen = setOf(SettingsCategory.STORAGE)) } } }
         rule.waitUntil(10_000) { shown("quotes_check_$tag") }
-        rule.onNodeWithTag("quotes_check_$tag").performScrollTo().performClick()
+        press("quotes_check_$tag")
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Every day is whole.").fetchSemanticsNodes().isNotEmpty() }
         File(temp.root, "quotes").walk().first { it.isFile && it.extension != "json" }.let { f -> f.writeBytes(f.readBytes().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() }) }
-        rule.onNodeWithTag("quotes_check_$tag").performScrollTo().performClick()
+        press("quotes_check_$tag")
         rule.waitUntil(10_000) { rule.onAllNodesWithText("damaged or missing", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("quotes_delete_$tag").performScrollTo().performClick()
+        press("quotes_delete_$tag")
         rule.waitForIdle()
         assertTrue("one tap deletes nothing", archive.all().size == 1)
-        rule.onNodeWithTag("quotes_delete_$tag").performScrollTo().performClick()
+        press("quotes_delete_$tag")
         rule.waitUntil(10_000) { !shown("quotes_check_$tag") }
         assertTrue(archive.all().isEmpty())
     }

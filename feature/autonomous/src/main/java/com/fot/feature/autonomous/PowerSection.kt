@@ -56,6 +56,10 @@ internal fun PowerSection(controller: AutonomousController) {
             QuantActionRow {
                 ResourceProfile.entries.forEach { p -> FotFilterChip(p.label, rules.profile == p, { change(rules.copy(profile = p)) }, testTag = "power_profile_${p.name.lowercase()}") }
             }
+            QuantActionRow {
+                FotFilterChip("Offer XAUUSD M5 level studies", rules.levelStudies, { change(rules.copy(levelStudies = !rules.levelStudies)) },
+                    testTag = "power_level_studies")
+            }
             FotText(rules.profile.about, style = tokens.type.caption, color = tokens.colors.textSecondary)
             if (power.pace != rules.profile) FotNotice("The phone is ${phone.heat.label}, so FOT works as in ${power.pace.label} until it has cooled down.", tone = tokens.colors.warning, testTag = "power_slowed")
             rules.hold(phone)?.let { FotNotice(it, tone = tokens.colors.warning, testTag = "power_hold") }

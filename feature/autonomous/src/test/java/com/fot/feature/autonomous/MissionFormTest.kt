@@ -24,6 +24,13 @@ class MissionFormTest {
     private val coin = source("b", "BTCUSDT", "1h", 60, 100)
     private fun draft() = MissionDraft(listOf(gold5, gold60, other5, coin))
 
+    @Test fun soraniLabelsKeepDateAndMemoryUnitsInSeparateLeftToRightRuns() {
+        val dates = "2026-01-01 to 2026-12-31 UTC"
+        val label = "پارێزراو ${levelLtr(dates)} · بیرگە ${levelLtr("20 MiB")}"
+        assertEquals("پارێزراو " + '\u2066' + dates + '\u2069' + " · بیرگە " + '\u2066' + "20 MiB" + '\u2069', label)
+        assertEquals("ئاستی " + '\u2066' + "XAUUSD M5" + '\u2069', "ئاستی ${levelLtr("XAUUSD M5")}")
+    }
+
     @Test fun theChosenDaysAreReadFromTheFirstMomentToTheLastOne() {
         val d = draft()
         d.choose(gold5)

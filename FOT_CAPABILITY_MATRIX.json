@@ -1,6 +1,18 @@
 {
  "schema": 1,
- "updated_on": "2026-12-27",
+ "updated_on": "2026-12-30",
+ "master_ai_integration": {
+  "base": "e6deb83c8bb7fa498b2d8ec33bb239289c7fd5dd",
+  "register": "docs/OMEGA_REGISTER_CKB.md",
+  "comparison": "docs/OMEGA_DONOR_COMPARISON.md",
+  "delivery": "docs/OMEGA_DELIVERY_CKB.md",
+  "protocol": "fot-level-approach-1",
+  "scope": "20 functional paths over the existing inventory. Prior counts below remain the historical audit.",
+  "fixture": "gradlew :core:p23:levelFixture",
+  "fixture_verifier": "tools/omega/verify_level_fixture.py",
+  "physical_device": "UNVERIFIED",
+  "gold_market_evidence": "UNAVAILABLE"
+ },
  "states": {
   "VERIFIED": "It can be reached from the app and tests of the whole path pass.",
   "PARTIAL": "It works for a part of its purpose, or only outside of the app.",

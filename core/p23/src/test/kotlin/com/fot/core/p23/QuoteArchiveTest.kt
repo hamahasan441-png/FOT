@@ -91,6 +91,8 @@ class QuoteArchiveTest {
         fun refused(vararg q: RawQuote) = a.open(head).use { w -> q.all { w.add(it) }; w.finish() } as QuoteSave.Refused
         assertEquals("QUOTES_INVALID", refused(RawQuote(5 * day + 10, 10, 11), RawQuote(5 * day + 9, 10, 11)).code)
         assertEquals("QUOTES_INVALID", refused(RawQuote(5 * day, 12, 11)).code)
+        assertEquals("QUOTES_INVALID", refused(RawQuote(5 * day, 10, 11, bidSize = Float.NaN)).code)
+        assertEquals("QUOTES_INVALID", refused(RawQuote(5 * day, 10, 11, askSize = -1f)).code)
         assertNull(a.manifest("XAUUSD", "test-files"))
     }
 
@@ -103,6 +105,123 @@ class QuoteArchiveTest {
         assertEquals(2, a.all().size)
         assertTrue(a.delete("XAGUSD", "test-files"))
         assertEquals(listOf("XAUUSD"), a.all().map { it.instrument })
+    }
+
+    @Test fun stoppingCallbacksEndTheWholeReadAndReleaseTheFile() {
+        val a = QuoteArchive(folder.root)
+        val all = quotes(100L..102L)
+        val m = (save(a, all) as QuoteSave.Saved).manifest
+        // This would fail checksum verification if a rejected callback still opened the next day.
+        File(folder.root, "XAUUSD/TEST-FILES/101.quotes").appendText("corrupt")
+        repeat(30) {
+            var n = 0
+            a.read(m, all[5].at, Long.MAX_VALUE) { q ->
+                assertEquals(all[5].at, q.atMs)
+                n++
+                false
+            }
+            assertEquals(1, n)
+            assertThrows(IllegalStateException::class.java) { a.read(m, 0, Long.MAX_VALUE) { error("cancelled") } }
+        }
+        // Linux host check covers descriptors from both normal writes and interrupted reads.
+        val open = File("/proc/self/fd").listFiles()?.mapNotNull { runCatching { it.canonicalFile }.getOrNull() }
+        if (open != null) assertTrue(open.none { it.startsWith(folder.root.canonicalFile) })
+    }
+
+    @Test fun supersededClosedAndDeletedWritersCannotPublishOrRemoveNewDays() {
+        val a = QuoteArchive(folder.root)
+        val b = QuoteArchive(File(folder.root, "."))
+        val old = a.open(head)
+        assertTrue(old.add(RawQuote(day, 100, 101)))
+        val newer = b.open(head)
+        assertTrue(newer.add(RawQuote(day, 200, 201)))
+        assertEquals("QUOTES_CLOSED", (old.finish() as QuoteSave.Refused).code)
+        old.close()
+        val m = (newer.finish() as QuoteSave.Saved).manifest
+        assertEquals(200L, load(a, m).single().bid)
+        assertTrue(!newer.add(RawQuote(day * 2, 300, 301)))
+        val pending = b.open(head)
+        assertTrue(pending.add(RawQuote(day * 2, 400, 401)))
+        assertTrue(a.delete(head.instrument, head.source))
+        assertTrue(pending.finish() is QuoteSave.Refused)
+        assertNull(a.manifest(head.instrument, head.source))
+        assertThrows(IOException::class.java) { load(a, m) }
+    }
+
+    @Test fun identityScaleAndSameMillisecondOrderAreExact() {
+        val a = QuoteArchive(folder.root)
+        val entries = listOf(Q(day, 2_000_001, 2_000_002, 0f, 0f), Q(day, 2_000_000, 2_000_003, 0f, 0f))
+        val m = (save(a, entries) as QuoteSave.Saved).manifest
+        val alias = head.copy(source = "te_st-files")
+        assertNull(a.manifest(alias.instrument, alias.source))
+        assertTrue(!a.delete(alias.instrument, alias.source))
+        for (different in listOf(alias, head.copy(instrument = "XAU_USD"), head.copy(licence = "other"))) {
+            assertEquals("QUOTES_DIFFER", (save(a, entries, different) as QuoteSave.Refused).code)
+            assertThrows(IOException::class.java) { load(a, different.copy(chunks = m.chunks)) }
+        }
+        fun ticks(step: String) = a.ticks(m, InstrumentSpec("XAUUSD", BigDecimal(step), BigDecimal.ONE), day, day + 1).toList()
+        assertThrows(IllegalArgumentException::class.java) { ticks("0.01") }
+        assertThrows(IllegalArgumentException::class.java) { ticks("0.0003") }
+        val events = ticks("0.0005")
+        assertEquals(listOf(4_000_002L, 4_000_000L), events.map { it.bid })
+        assertEquals(listOf(1L, 2L), events.map { it.sequence })
+        assertEquals(listOf(day * 1_000, day * 1_000), events.map { it.eventUs })
+    }
+
+    @Test fun recoveredMissingAndCorruptManifestsCannotRetroactivelyAuthorizeAWrite() {
+        for (days in 1L..2L) {
+            val root = folder.newFolder()
+            val a = QuoteArchive(root)
+            val m = (save(a, quotes(1L..days)) as QuoteSave.Saved).manifest
+            val writer = a.open(head)
+            assertTrue(writer.add(RawQuote(day * 3, 10, 11)))
+            val dir = File(root, "XAUUSD/TEST-FILES")
+            File(dir, "manifest.json").writeText("broken")
+            assertNull(a.manifest(head.instrument, head.source))
+            assertTrue(a.all().isEmpty())
+            assertEquals("QUOTES_DAMAGED", (writer.finish() as QuoteSave.Refused).code)
+            assertEquals("QUOTES_DAMAGED", (save(a, quotes(3L..3L)) as QuoteSave.Refused).code)
+            assertThrows(IOException::class.java) { load(a, m) }
+            assertEquals(days, dir.listFiles()!!.count { it.extension == "quotes" }.toLong())
+            assertTrue(File(dir, "quarantine").isDirectory)
+        }
+    }
+
+    @Test fun anOverlappingZipOnlyProvesTheDaysItActuallyMatched() {
+        val a = QuoteArchive(folder.root)
+        val data = quotes(7L..8L)
+        save(a, data)
+        val changed = data.dropLast(1) + data.last().let { it.copy(ask = it.ask + 1) }
+        val newer = head.copy(sourceSha256 = setOf("bb"))
+        assertEquals("QUOTES_DIFFER", (save(a, changed, newer) as QuoteSave.Refused).code)
+        val m = checkNotNull(a.manifest(head.instrument, head.source))
+        assertEquals(setOf("aa", "bb"), m.verifiedSources(m.chunks.first()))
+        assertEquals(setOf("aa"), m.verifiedSources(m.chunks.last()))
+        assertEquals(data, load(a, m))
+        // Legacy manifests with only a global list cannot identify the ZIP behind each day.
+        val legacy = m.chunks.first().copy(sourceSha256 = null)
+        assertTrue(m.verifiedSources(legacy).isEmpty())
+        assertEquals(setOf("aa"), m.copy(sourceSha256 = setOf("aa")).verifiedSources(legacy))
+    }
+
+    @Test fun losingTheOnlyManifestDoesNotPermitAnUnrelatedDayToReplaceIt() {
+        val a = QuoteArchive(folder.root)
+        val first = quotes(4L..4L)
+        save(a, first)
+        assertTrue(File(folder.root, "XAUUSD/TEST-FILES/manifest.json").delete())
+        assertEquals("QUOTES_DAMAGED", (save(a, quotes(5L..5L)) as QuoteSave.Refused).code)
+        assertNull(a.manifest(head.instrument, head.source))
+        val recovered = save(a, first) as QuoteSave.Saved
+        assertEquals(first, load(a, recovered.manifest))
+    }
+
+    @Test fun damagedDaysNeverCountAsVerifiedResumePoints() {
+        val a = QuoteArchive(folder.root)
+        val data = quotes(100L..101L)
+        save(a, data)
+        File(folder.root, "XAUUSD/TEST-FILES/100.quotes").appendText("broken")
+        assertEquals("QUOTES_DAMAGED", (save(a, data) as QuoteSave.Refused).code)
+        assertTrue(File(folder.root, "XAUUSD/TEST-FILES").listFiles()!!.none { it.extension == "part" })
     }
 
     @Test fun `the event engine gets the same prices`() {

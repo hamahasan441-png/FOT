@@ -179,7 +179,7 @@ private fun EvidenceBlock(e: Evidence, price: (Double) -> String, time: (Long) -
         FotText(e.text, style = t.type.body)
         FotBadge(e.certainty.label, if (e.certainty == Certainty.CONFIRMED) FotTone.NEUTRAL else FotTone.WARNING)
         FotKeyValueRow("Speaks for", when (e.side) { Direction.LONG -> "Up"; Direction.SHORT -> "Down"; else -> "Neither side" }, mono = false)
-        FotKeyValueRow("Engine", "${e.engine.number}, ${e.engine.label}", mono = false)
+        FotKeyValueRow("Engine", e.speaker, mono = false)
         FotKeyValueRow("Happened", time(e.eventMs))
         FotKeyValueRow("Known from", time(e.knownMs))
         e.price?.let { FotKeyValueRow("Price", price(it)) }
@@ -236,6 +236,10 @@ private fun Engines(r: ChartReading) {
             FotText(g.label, color = t.colors.accent, style = t.type.label)
             lines[g].orEmpty().forEach { (id, words) -> FotKeyValueRow("${id.number} ${id.label}", words, mono = false) }
         }
+        FotText("Found by FOT", color = t.colors.accent, style = t.type.label)
+        // They count as one voice, so the owner sees them together.
+        if (r.readings.found.isEmpty()) FotKeyValueRow("Found engines", "Silent", mono = false, modifier = Modifier.testTag("reading_found"))
+        else r.readings.found.forEach { FotKeyValueRow(ReadingWords.way(it.side).replaceFirstChar(Char::uppercase), it.text, mono = false, modifier = Modifier.testTag("reading_found")) }
         FotText("They calculated for ${r.tookMs} ms on this phone.${ReadingWords.slowest(r.readings)}", color = t.colors.textMuted, style = t.type.caption, modifier = Modifier.testTag("reading_engine_time"))
     }
 }

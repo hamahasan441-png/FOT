@@ -17,6 +17,7 @@ import com.fot.feature.autonomous.BackupController
 import com.fot.feature.autonomous.FirstMarket
 import com.fot.feature.autonomous.InstitutionalTerminalController
 import com.fot.feature.autonomous.SessionInVault
+import com.fot.feature.autonomous.directConnection
 import com.fot.feature.autonomous.readPhone
 import com.fot.feature.workspace.terminal.TerminalController
 import java.io.File
@@ -47,6 +48,7 @@ class FotControllers private constructor(context: Context, val layoutStore: Layo
         it.eraseEverything = { context.getSystemService(ActivityManager::class.java).clearApplicationUserData() }
         it.alerts.post = { alert -> AlertPoster.post(context, alert) }
         it.alerts.schedule = { on -> AlertWork.schedule(context, on) }
+        it.campaigns.connect = { directConnection(context, it) }
         it.researcher.schedule = { on, onlyCharging -> ResearcherWork.schedule(context, on, onlyCharging) }
     }
 

@@ -111,6 +111,8 @@ data class P23PersistedConfig(
 )
 
 class P23ToolBackend {
+    /** The found engines that the owner gave a voice, for a market. */
+    @Volatile var found: (com.fot.core.p23.omega.chart.ReadMarket) -> com.fot.core.p23.omega.engine.FoundVoice? = { null }
     var currentSeries: () -> MarketSeries? = { null }
     var paperPositionSummary: () -> String = { "No simulated paper session loaded." }
     var learningSummary: () -> String = { "No persisted learning records yet." }
@@ -392,7 +394,7 @@ class P23Facade(
             "ScanMarkets" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No other market can be read here.")).scan(call.input, artifacts.names, nowMs())
             "UndoChart" -> com.fot.core.p23.agent.ChartControlTools(toolBackend.chart ?: error("No chart can be changed here.")).undo()
             com.fot.core.p23.agent.EngineReadTool.NAME -> com.fot.core.p23.agent.EngineReadTool.read(chartSeries() ?: error("No active chart series is available."), nowMs(),
-                call.input[com.fot.core.p23.agent.ChartControlTools.AS_OF]?.toLong() ?: 0L, toolBackend.reading(), exams::judge)
+                call.input[com.fot.core.p23.agent.ChartControlTools.AS_OF]?.toLong() ?: 0L, toolBackend.reading(), exams::judge, toolBackend.found)
             com.fot.core.p23.agent.SnrzReadTool.NAME -> {
                 val series = chartSeries() ?: error("No active chart series is available.")
                 val asOf = call.input[com.fot.core.p23.agent.ChartControlTools.AS_OF]?.toLong()?.takeIf { it > 0 }

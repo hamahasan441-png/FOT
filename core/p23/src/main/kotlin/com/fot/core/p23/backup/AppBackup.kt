@@ -241,8 +241,10 @@ class AppBackup(
                 if (!fresh.exists() && !earlier.renameTo(fresh)) return ended(RestoreOutcome.FAILED)
             } else {
                 if (!File(fresh, DATA).isDirectory) return ended(RestoreOutcome.FAILED)
-                // Only one earlier state is kept, and it goes when the exchange begins, not before.
-                earlier.deleteRecursively()
+                // An invalid incoming history must leave the working and rollback copies intact.
+                // Repeat this idempotent check at exchange for interrupted older installs.
+                if (!joinExposure(File(root, DATA), File(fresh, DATA))) return ended(RestoreOutcome.FAILED)
+                if (earlier.exists() && !earlier.deleteRecursively()) return ended(RestoreOutcome.FAILED)
             }
             if (!begun.createNewFile()) return ended(RestoreOutcome.FAILED)
         }
@@ -263,11 +265,20 @@ class AppBackup(
         return outcome
     }
 
+    private fun joinExposure(now: File, next: File): Boolean {
+        val folder = "p2.2/qx-missions"
+        return com.fot.core.p23.qx.mission.MissionExposure.preserve(File(now, folder), File(next, folder))
+    }
+
     private fun exchange(top: String): Boolean {
         val next = File(fresh, top)
         val now = File(root, top)
         val before = File(earlier, top)
         if (next.exists()) {
+            if (top == DATA && now.exists() && !before.exists()) {
+                // A rollback must not turn a consumed reserve into a new selection opportunity.
+                if (!joinExposure(now, next)) return false
+            }
             if (now.exists() && !before.exists() && !now.renameTo(before)) return false
             if (!next.renameTo(now)) {
                 before.renameTo(now)
@@ -317,7 +328,7 @@ class AppBackup(
         /** Whether a path is part of a backup, both when it is written and when it is read. */
         internal fun belongs(path: String): Boolean =
             ROOTS.any { path.startsWith("$it/") } && NOT_SAVED.none { path.startsWith(it) } &&
-                path.split('/').none { it.startsWith(".staging") || it.endsWith(".tmp") || ".tmp-" in it || it.endsWith(".part") }
+                path.split('/').none { it in setOf(".run.lock", ".create.lock") || it.startsWith(".staging") || it.endsWith(".tmp") || ".tmp-" in it || it.endsWith(".part") }
 
         /** Copies to [out], or only counts, and stops above [limit] bytes. */
         private fun copy(input: InputStream, out: OutputStream?, limit: Long): Pair<Long, String> {

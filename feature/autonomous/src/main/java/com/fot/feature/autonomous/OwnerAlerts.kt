@@ -105,6 +105,18 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
     }
 
     /** [times] keeps the time of each source, so that one look asks for it once. */
+    private fun bankProblem(market: Instrument): String? {
+        if (!LiveSources.isJForex(market)) return null
+        val current = controller.terminal
+        if (current.state.panes.any { it.instrumentId == market.id.value && (current.liveStateFor(it)?.bankHealth?.pendingBars ?: 0) > 0 })
+            return "Checking Dukascopy candles before sending alerts."
+        return when (val offer = runCatching { controller.live.offer(market) }.getOrNull()) {
+            is ProviderResult.Success -> null
+            is ProviderResult.Failure -> offer.message
+            null -> "Unable to verify the latest Dukascopy quote."
+        }
+    }
+
     private fun read(w: WatchedMarket, times: MutableMap<String, Long?>) {
         val s = w.series
         // The clock of the phone can be wrong or changed, and nothing else asks for the time while the app is closed.
@@ -114,15 +126,19 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
         val bars = when (val got = runCatching { controller.live.barsSince(LiveSeriesId(s.instrument, s.timeframe), (now / s.stepMs - BARS + 1) * s.stepMs, BARS) }
             .getOrElse { ProviderResult.Failure("NO_ANSWER", "The market did not answer: ${it.javaClass.simpleName}.") }) {
             is ProviderResult.Failure -> return note(s, w.readUntilMs, got.message)
-            is ProviderResult.Success -> got.value
+            // Only count bars already closed at the sampled exchange time, even if paging crossed a boundary.
+            is ProviderResult.Success -> got.value.takeWhile { it.openTimeEpochMs <= now - s.stepMs }
         }
         val until = bars.lastOrNull()?.let { it.openTimeEpochMs + s.stepMs } ?: return note(s, w.readUntilMs, "The market gave no bars.")
         if (until <= w.readUntilMs) return
+        if (LiveSources.isJForex(s.instrument) && now - until > s.stepMs + SETTLE_MS)
+            return note(s, w.readUntilMs, "Waiting for a recent finished Dukascopy candle.")
+        bankProblem(s.instrument)?.let { return note(s, w.readUntilMs, it) }
         val from = LiveSources.identity(s.instrument)
         val series = MarketSeries(s.instrument.id.value, s.timeframe, bars, from.feedId, from.displayName, isSynthetic = false,
             volumeSemantics = (if (LiveSources.isJForex(s.instrument)) VolumeSemantics.QUOTED else VolumeSemantics.CENTRALIZED_EXCHANGE).label)
         val answered = CountDownLatch(1)
-        controller.terminal.readings.reader.watch(ReadingRequest(series, maxOf(now, until), live = true)) { new ->
+        controller.terminal.readings.reader.watch(ReadingRequest(series, now, live = true)) { new ->
             new?.let { post(signal(it, s, ExamWords.standing(controller.p23Facade.exams.judge(ReadMarket(it.symbol, it.timeframe, it.feedId)), it.rules))) }
             answered.countDown()
         }
@@ -145,8 +161,11 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
             val got = runCatching { controller.live.barsSince(LiveSeriesId(market, size), (now / step - SNRZ_BARS + 1) * step, SNRZ_BARS) }.getOrElse { ProviderResult.Failure("NO_ANSWER", "The market did not answer: ${it.javaClass.simpleName}.") }
             // With one size missing the others would be read in another way than on the chart.
             val bars = when (got) { is ProviderResult.Failure -> return note(got.message, null); is ProviderResult.Success -> got.value }
+            if (LiveSources.isJForex(market) && (bars.isEmpty() || now - bars.last().openTimeEpochMs > 2 * step + SETTLE_MS))
+                return note("Waiting for a recent Dukascopy ${size.label} candle.", null)
             MarketSeries(market.id.value, size, bars, from.feedId, from.displayName, isSynthetic = false)
         }
+        bankProblem(market)?.let { return note(it, null) }
         val request = SnrzRequest(market.id.value, from.feedId, false, series, now, live = true)
         val answered = CountDownLatch(1)
         controller.terminal.snrz.reader.watch(request) { new ->

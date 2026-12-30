@@ -24,7 +24,7 @@ class InAppBridgeTransport(private val market: () -> BankMarket?) : DownloadTran
         } catch (e: BankMarket.Refused) {
             e.status to error(e.code, e.message.orEmpty())
         } catch (e: Exception) {
-            500 to error("BRIDGE_FAULT", "The SDK of Dukascopy failed: ${e.javaClass.simpleName}${e.message?.let { ": ${it.take(200)}" } ?: ""}")
+            500 to error("BRIDGE_FAULT", "Dukascopy could not read this request (${e.javaClass.simpleName}).")
         }
         return FetchResponse(status, null, null, null, body.toByteArray().inputStream())
     }

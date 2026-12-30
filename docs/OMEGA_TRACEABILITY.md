@@ -28,7 +28,7 @@ Class names in the columns are unique file names without `.kt`.
 | 2.1 | Android standalone, no server needed | VERIFIED | AppContainer | NavigationAndShellTest | Services in `services/` are optional tools |
 | 2.2 | One Master AI, one chosen provider and model at a time | IMPLEMENTED | AiSession, AiProviders, AiModelSection, PhoneModels, PhoneModel, PhoneModelStore | AiSessionTest, AiModelUiTest, PhoneModelTest, PhoneModelStoreTest, PhoneModelUiTest | OpenRouter, Anthropic, OpenAI, Gemini, or a model file on the phone (V5-DEC-28, run on a computer, on no phone yet). An answer of another model is refused. No real provider was asked: no key here |
 | 2.3 | Exactly three main screens | VERIFIED | FotApp | N02AppShellTest |  |
-| 2.4 | Fullscreen OMEGA Lab, opened by Start Research (named Start Backtest until 2026-12-26) | VERIFIED | OmegaLabScreen, FotApp | OmegaLabUiTest, N02AppShellTest |  |
+| 2.4 | Fullscreen OMEGA Lab, opened by Start Research (named Start Backtest until 2026-12-26) | VERIFIED | OmegaLabScreen, FotApp | OmegaLabUiTest, N02AppShellTest | Five parts since 2026-12-30 (V5-DEC-29) |
 | 2.5 | Voice and text everywhere | IMPLEMENTED | Speech, FotApp, OmegaLabScreen, ChartTerminalScreen | VoiceUiTest, MasterAiChatTest | A microphone in the bar of all three screens, in the full chart and in the Lab. What was understood stands in the text field and is sent only by the owner. No phone with a speech app was used |
 | 2.6 | No dependency cycles | IMPLEMENTED | - | - | Gradle refuses cycles |
 
@@ -106,6 +106,7 @@ Class names in the columns are unique file names without `.kt`.
 | 5.27 | Time that each engine needs | IMPLEMENTED | EngineRuntime, ReadingWords, ReadingSheet | WorldModelTest, ReadingUiTest | The page of a reading names the three slowest. Times of a phone are not known here |
 | 5.28 | Engines and signals judged on later real bars, corrected for the number of questions | VERIFIED | EngineExam, SignalExam, ExamDesk, ExamPanel, FalseDiscovery | EngineExamTest, ExamDeskTest, ExamUiTest, FalseDiscoveryTest, ReadingUiTest | Added after the contract by the owner. No engine has proof on ten markets: `docs/ENGINE_EXAM.md` |
 | 5.29 | Volatility forecast for the width of the scenarios | VERIFIED | VolatilityForecast, PredictiveEngines, ReadingWords | VolatilityForecastTest, EngineTest | Added after the contract by the owner. Better than the old rule in 20 of 20 measurements: `docs/ENGINE_EXAM.md` |
+| 5.30 | Engines that FOT makes from its own rules, silent until new prices speak for them and the owner gives them a voice | VERIFIED | FoundEngine, FoundEngines, FoundSides, FoundSpeakers, FoundVoice, SilentLook, FoundEnginePages | FoundEnginesTest, AutopilotUiTest | Added after the contract by the owner (V5-DEC-29). One voice for all of them. On made prices; no engine was found on real ones |
 
 ## 6 Master AI
 
@@ -137,6 +138,7 @@ Class names in the columns are unique file names without `.kt`.
 | 7.13 | Formulas keep their units apart | VERIFIED | FactorUnits, FactorExpression, FormulaSearch, QxAiDiscovery, Artifacts | FactorUnitsTest, FormulaSearchTest, QxAiDiscoveryTest, QxFormulaDiscoveryTest, ArtifactFactoryTest | A price plus a volume is not searched, proposed or stored. 12 of the 443 published formulas do that; they stay readable and say so |
 | 7.14 | Conditions before large moves, against controls of the same hour | VERIFIED | MoveStudy, QxMoveResearch, MissionRunner, MarketReadTools, MultipleTesting | MoveStudyTest, MoveResearchTest, MultipleTestingTest, MarketReadToolsTest | Earlier half finds with Benjamini-Hochberg, later half confirms with Holm. A planted condition is found; on 20 random walks, 400 tests, none held. An association, never a cause. No real market was studied here |
 | 7.15 | The opposite of a claim is a hypothesis of its own | VERIFIED | StrategyDna, RuleSheet, MarketReadTools | StrategyDnaTest | `against`: sells where the rule buys. Counted as its own trial; the fast screen and the backtest give the same trades |
+| 7.16 | One idea and one permission for many nights: data, hypothesis, test, decision, lesson, next hypothesis | IMPLEMENTED | Campaign, Campaigns, CampaignPlanner, CampaignReport, IdeaReader, CampaignController, CampaignPages, AutopilotPages, AutopilotSection | CampaignsTest, AutopilotUiTest, N02AppShellTest | Added after the contract by the owner (V5-DEC-29): `docs/AUTOPILOT.md`. A paid model and a phone were not tried |
 
 ## 8 Verification
 

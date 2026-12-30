@@ -95,6 +95,8 @@ class DeskController internal constructor(private val folder: File?, private val
     }
 
     /** True when the owner wants the desk to go on without the app and there is something to follow. */
+    /** It trades by itself on paper. */
+    val runs: Boolean get() = opened?.state?.let { !it.stopped && it.slots.isNotEmpty() } == true
     val wantsBackground: Boolean get() = opened?.state?.let { it.continuous && !it.stopped && it.slots.isNotEmpty() } == true
 
     // ------------------------------------------------------------------------------------------------ looks
@@ -279,16 +281,19 @@ class DeskController internal constructor(private val folder: File?, private val
         if (d.state.slots.any { it.id == slot.id }) "Its open trade is closed at the next open. Then the slot is free." else "Slot ${slot.number} is free."
     }
 
-    /** One press for everything that runs by itself: the desk, its background work, the researcher, a research mission and the session of the chart. */
+    /** One press for everything that runs by itself: the desk, its background work, the campaign, the watched engines, the researcher, a research mission, every test, a task of Master AI and the session of the chart. */
     fun stopEverything() {
+        controller.campaigns.stop()
         controller.researcher.switch(false)
         controller.pauseMission()
+        controller.exams.stop(); controller.scans.stop(); controller.rules.stop(); controller.formulas.stop(); controller.patterns.stop()
+        controller.chat.tasks.pause()
         message = null
         orders.execute {
             val d = open()
             d.stop(now())
             if (controller.paperEngine?.paused == false) controller.paperPause()
-            controller.publish { message = "Everything is stopped, also the researcher. When you start the desk again, it checks the stop and target of its open trades for the time between."; waiting = null; nextLookMs = null }
+            controller.publish { message = "Everything is stopped, also the autopilot and the researcher. When you start the desk again, it checks the stop and target of its open trades for the time between."; waiting = null; nextLookMs = null }
             changed()
             wake()
         }

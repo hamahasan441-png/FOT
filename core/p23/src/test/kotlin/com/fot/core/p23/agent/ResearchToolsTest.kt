@@ -55,6 +55,29 @@ class ResearchToolsTest {
     /** The first line says what the file is. */
     private fun tried() = dir.resolve("trials").let { if (it.exists()) it.readLines().count(String::isNotBlank) - 1 else 0 }
 
+    @Test fun oneTaskRetryFindsItsOwnProposalWithoutStartingSpendingOrReadingPrices() {
+        val id = phone.import(5500, 0.01, 4)
+        val skill = AgentSkills.all.first { ResearchTools.CREATE in it.toolNames }
+        fun propose(task: String, idea: String) = facade.invokeTool(
+            AgentToolCall(ResearchTools.CREATE, skill.id, mapOf("dataset" to id, "idea" to idea),
+                requestedAtMs = f.now, requestedBy = "Master AI", taskId = task),
+            ToolExecutionContext(skill.permissions, nowMs = f.now)
+        ).ok().getValue("mission")
+        val first = propose("agent-test-1", "study the trend")
+        assertEquals(first, propose("agent-test-1", "study the trend"))
+        val waiting = phone.missions.all()!!.single()
+        assertTrue(waiting.waitsForOwner)
+        assertEquals("agent-test-1", waiting.mandate!!.form.taskId)
+        assertNull(waiting.data)
+        assertTrue(waiting.log.isEmpty())
+        assertTrue(phone.asked.isEmpty())
+        assertTrue(first != propose("agent-test-1", "study volatility"))
+        assertTrue(first != propose("agent-test-2", "study the trend"))
+        assertEquals(3, phone.missions.all()!!.size)
+        assertEquals(first, propose("agent-test-1", "study the trend"))
+        assertEquals(0, tried())
+    }
+
     @Test fun masterReadsTheSavedTournamentWithoutRunningItAgain() {
         val id = phone.import(7_500, 0.01, 4)
         val form = MissionForm(id, TestPhone.start, TestPhone.start + 7_500 * TestPhone.step,

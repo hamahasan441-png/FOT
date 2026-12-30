@@ -13,6 +13,8 @@ import com.fot.core.p23.qx.mission.QuestionKind
 import com.fot.core.p23.qx.mission.QuestionRule
 import com.fot.core.p23.qx.mission.ResearchMission
 import com.fot.core.p23.qx.mission.TestedRule
+import com.fot.core.p23.qx.mission.ofResearcher
+import kotlinx.serialization.Serializable
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneOffset
@@ -21,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.sqrt
 
 /** A market and the length of its bars. */
+@Serializable
 data class ResearchSeries(val symbol: String, val timeframe: Timeframe) {
     val label: String get() = "$symbol ${timeframe.label}"
 
@@ -77,7 +80,7 @@ class QuestionBook(
     private val school: String = "",
     private val fields: Map<ResearchSeries, Set<FactorField>> = emptyMap(),
 ) {
-    private val own = missions.filter { it.question != null }
+    private val own = missions.filter { it.ofResearcher }
     private val latest: Map<String, ResearchMission> = own.groupBy { it.question!!.key }.mapValues { (_, all) -> all.maxBy { it.createdAtMs } }
     private val groups: Map<String, Tally> = own.filter { it.question!!.kind != QuestionKind.ELSEWHERE }.groupBy { it.question!!.group }.mapValues { (_, all) -> Tally.of(all) }
     private val places: Map<ResearchSeries, Tally> = own.groupBy { ResearchSeries(it.question!!.symbol, it.question.timeframe) }.mapValues { (_, all) -> Tally.of(all) }

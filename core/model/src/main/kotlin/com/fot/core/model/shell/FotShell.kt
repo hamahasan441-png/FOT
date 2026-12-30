@@ -12,7 +12,7 @@ enum class FotNavGroup(
     val layoutKey: String,
 ) {
     CHART("chart", "Chart", "terminal", setOf(DestinationGroup.CHART), "TRADE"),
-    RESEARCH("research", "Research", "research/discovery", setOf(DestinationGroup.RESEARCH, DestinationGroup.MASTER_AI, DestinationGroup.MEMORY), "RESEARCH"),
+    RESEARCH("research", "Research", "research/autopilot", setOf(DestinationGroup.RESEARCH, DestinationGroup.MASTER_AI, DestinationGroup.MEMORY), "RESEARCH"),
     SETTINGS("settings", "Settings", "settings", setOf(DestinationGroup.SETTINGS), "SETTINGS"),
 }
 

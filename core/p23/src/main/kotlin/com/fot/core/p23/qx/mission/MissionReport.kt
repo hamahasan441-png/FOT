@@ -2,6 +2,7 @@ package com.fot.core.p23.qx.mission
 
 import com.fot.core.p23.agent.knowledge.KnowledgePack
 import com.fot.core.p23.common.Hashing
+import com.fot.core.p23.qx.mission.levels.LevelReport
 import java.util.Locale
 
 /** The result as Markdown. The same mission gives the same text and hash. */
@@ -9,6 +10,7 @@ object MissionReport {
     const val VERSION = "mission-report-4"
 
     fun conclusion(m: ResearchMission): String {
+        if (m.levelRequest != null) return LevelReport.conclusion(m)
         val used = m.holdout
         val selected = m.selectedRule
         return when {
@@ -25,6 +27,7 @@ object MissionReport {
     }
 
     fun of(m: ResearchMission): Pair<String, String> {
+        if (m.levelRequest != null) return LevelReport.of(m)
         val d = m.data!!
         fun day(ms: Long) = KnowledgePack.day(ms)
         val text = buildString {

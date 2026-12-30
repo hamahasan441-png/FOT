@@ -63,6 +63,8 @@ class AiConnection(
     val mission: MissionModel,
     /** The price of a task with tools: model, number of requests, limit of all costs in USD. */
     val agent: (String, Int, String) -> AgentPrice = { _, _, _ -> AgentPrice.None("This connection has no tools.") },
+    /** What all requests of this phone were booked with so far, or null when the record cannot be read. */
+    val spent: () -> BigDecimal? = { null },
 )
 
 /** Where the key of a provider is kept. */
@@ -108,6 +110,7 @@ fun directConnection(context: Context, controller: AutonomousController): AiConn
                 }
             }
         },
+        spent = { qxBudgetLedger(app).total() },
     )
 }
 
@@ -240,8 +243,8 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         when (val intent = ChatRouter.route(asked.text, known)) {
             is ChatIntent.Help -> reply(asked, words.help())
             is ChatIntent.Research -> when {
-                intent.goal.deepResearch -> reply(asked, words.deepResearchPlan(intent.goal, settings))
-                intent.clear -> startResearch(asked, asked.text)
+                intent.goal.deepResearch && !com.fot.core.p23.qx.mission.levels.LevelRequest.suggested(intent.goal) ->
+                    reply(asked, words.deepResearchPlan(intent.goal, settings))
                 else -> reply(asked, words.researchQuestion(intent.goal))
             }
             is ChatIntent.Mission -> command(asked, words, intent.command)
@@ -314,8 +317,26 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
 
     private fun shownChart(): String = controller.terminal.state.activePane().let { "${controller.terminal.symbolOf(it)} ${it.timeframeLabel}" }
 
+    /** Saved legacy start actions also pass through the current owner form. */
+    fun needsForm(action: ChatAction): Boolean {
+        if (action.kind != ChatActionKind.START_RESEARCH) return false
+        val goal = ResearchGoal.parse(action.argument)
+        return !goal.deepResearch || com.fot.core.p23.qx.mission.levels.LevelRequest.suggested(goal)
+    }
+
+    fun missionModel() = model()
+
+    fun linked(question: ChatMessage, proposal: ChatMessage, made: ResearchMission) {
+        if (messages.none { it.id == proposal.id && it.actions.isNotEmpty() } ||
+            made.mandate?.form?.requestId != proposal.researchId()) return
+        messages = messages.map { if (it.id == proposal.id) it.copy(actions = emptyList()) else it }
+        val words = ChatAnswers(ChatLanguage.of(question.text))
+        reply(question, if (made.queued || controller.mission?.id != made.id) words.researchQueued(made.goal, made.budget, made.id)
+            else words.researchStarted(made.goal, made.budget, made.id))
+    }
+
     fun act(message: ChatMessage, action: ChatAction) {
-        if (busy || messages.none { it.id == message.id && action in it.actions }) return
+        if (busy || needsForm(action) || messages.none { it == message && action in it.actions }) return
         val question = messages.firstOrNull { it.id == message.answers } ?: message
         // An action is used once.
         messages = messages.map { if (it.id == message.id) it.copy(actions = emptyList()) else it }
@@ -330,13 +351,15 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
     private fun openMission(): ResearchMission? = controller.mission?.takeIf { controller.missionRunning || !it.state.finished } ?: controller.missions.firstOrNull { !it.state.finished }
 
     private fun command(asked: ChatMessage, words: ChatAnswers, command: MissionCommand) {
-        val running = controller.missionRunning
-        val m = openMission() ?: controller.missions.firstOrNull()?.takeIf { command == MissionCommand.STATUS }
+        val linked = if (command == MissionCommand.STATUS) messages.lastOrNull { it.missionId.isNotBlank() }?.missionId else null
+        val m = linked?.let { id -> controller.freshMissions().firstOrNull { it.id == id } } ?: openMission()
+            ?: controller.missions.firstOrNull()?.takeIf { command == MissionCommand.STATUS }
+        val running = controller.missionRunning && controller.mission?.id == m?.id
         when {
             m == null -> reply(asked, words.noMission())
             command == MissionCommand.STATUS -> reply(asked, words.mission(m, running))
             command == MissionCommand.PAUSE && (running || m.state == MissionState.WAITS) -> { controller.pauseMission(); reply(asked, words.pausing(m)) }
-            command == MissionCommand.CONTINUE && !running -> { controller.continueMission(m.id, model()); reply(asked, words.continuing(m)) }
+            command == MissionCommand.CONTINUE && !controller.missionRunning && !m.waitsForOwner && !m.queued && m.notBeforeMs == null -> { controller.continueMission(m.id, model()); reply(asked, words.continuing(m)) }
             command == MissionCommand.CANCEL -> reply(asked, words.confirmCancel(m, running))
             else -> reply(asked, words.mission(m, running))
         }
@@ -355,13 +378,17 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         }
         val budget = s.researchBudget(goal.deepResearch)
         val waits = controller.missionActive
-        val refused = controller.createMission(instruction, budget, if (budget.aiProposals > 0) s.model else "", "", model())
-        val made = controller.newestMission
-        reply(asked, when {
-            refused != null || made == null -> words.researchRefused(refused.orEmpty())
-            waits -> words.researchQueued(made.goal, budget, made.id)
-            else -> words.researchStarted(made.goal, budget, made.id)
-        })
+        controller.authorize(model(), { runner ->
+            runner.create(instruction, budget, if (budget.aiProposals > 0) s.model else "", "",
+                requestId = asked.researchId(), original = asked.text)
+        }) { refused ->
+            val made = controller.newestMission
+            if (messages.any { it.id == asked.id }) reply(asked, when {
+                refused != null || made == null -> words.researchRefused(refused.orEmpty())
+                waits -> words.researchQueued(made.goal, budget, made.id)
+                else -> words.researchStarted(made.goal, budget, made.id)
+            })
+        }
     }
 
     // ------------------------------------------------------------------ the AI model of the owner
@@ -506,3 +533,6 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         const val ANSWERED = "Master AI has an answer"
     }
 }
+
+/** Stable across restoration of a conversation, independent of the selected model. */
+internal fun ChatMessage.researchId() = "chat-$atMs-$id"

@@ -91,7 +91,7 @@ object AgentPrompts {
     /** The next step for a model with little room: FOT chooses the first tools by the words of the goal. */
     private fun small(task: AgentTask, world: List<WorldFact>, offered: List<AgentToolSpec>, mustFinish: Boolean, room: PromptRoom): AgentPrompt {
         val byName = offered.associateBy { it.name }
-        val fitting = search(task.goal, offered, COMMON).map { it.name }
+        val fitting = CapabilityOrder.rank(task.goal, offered, COMMON, task.evidence).map { it.spec.name }
         // What fits best stands last, so that it stays when there is no more room.
         val start = BASE.filter { it !in fitting } + fitting.asReversed()
         var open = (start.filter { it !in task.found } + task.found).filter { it in byName }.takeLast(room.tools)
@@ -108,7 +108,8 @@ object AgentPrompts {
     /** The goal with the facts, the calls that ran, and what follows from them. */
     private fun smallState(task: AgentTask, world: List<WorldFact>, mustFinish: Boolean, room: PromptRoom, max: Int): Triple<String, List<AgentTurn>, String> {
         val left = "Left: ${task.requestsLeft} requests and ${task.callsLeft} tool calls."
-        val notes = task.notes.takeLast(3).joinToString("") { it.kind.words + room.cut(it.text, SMALL_NOTE) + "\n" }
+        val allowance = (max - room.size(task.goal) - 200).coerceIn(0, 360)
+        val notes = workingMemory(task, room, allowance)
         // What stands last weighs most for a small model. A long goal stands there only once.
         val goal = if (room.size(task.goal) > max / 8) "" else "The goal again: ${task.goal}\n"
         val then = notes + when {
@@ -168,21 +169,61 @@ object AgentPrompts {
 
     private val NoteKind.words get() = when (this) { NoteKind.OWNER -> "The owner says: "; NoteKind.CHECK -> "FOT did not accept the answer: "; NoteKind.REFUSED -> "Not run: "; NoteKind.STORED -> "Done: " }
 
+    /** Rebuild a bounded working view from the durable task. Model output never supplies
+     * the status of a check, an evidence ID, or an authorization. The full history stays local. */
+    private fun workingMemory(task: AgentTask, room: PromptRoom, limit: Int): String {
+        if (limit <= 0) return ""
+        val pinned = task.notes.filter { it.kind == NoteKind.OWNER || it.kind == NoteKind.CHECK }
+        val latest = listOfNotNull(pinned.lastOrNull { it.kind == NoteKind.OWNER },
+            pinned.lastOrNull { it.kind == NoteKind.CHECK }, pinned.firstOrNull { it.kind == NoteKind.OWNER })
+        val notes = (latest + pinned.asReversed() + task.notes.asReversed()).distinct()
+        val out = StringBuilder()
+        fun add(line: String, allowed: Int = limit) {
+            val available = minOf(allowed, limit - room.size(out.toString()) - room.size("\n"))
+            if (available < 8) return
+            val show = if (room.size(line) > available) room.cut(line, available - room.size(" …")) + " …" else line
+            out.append(show).append('\n')
+        }
+        if (task.mandate != null || task.revisions.isNotEmpty()) {
+            val last = task.revisions.lastOrNull()
+            add("Task ${task.id.take(64)} · v${last?.version ?: 1} ${last?.why?.name.orEmpty()}", if (room.small) 49 else 112)
+        }
+        val firstSlot = if (room.small) minOf(SMALL_NOTE, limit / 5) else 480
+        notes.take(2).forEach { add(it.kind.words + it.text, firstSlot) }
+        if (task.evidence.isNotEmpty()) {
+            // Even when a result scrolls out of context, the host can read it by ID. Keep
+            // failures as a distinct set. They can explain limits but never count as a success.
+            val failed = task.evidence.filter { it.state != EvidenceState.OK }
+            if (failed.isNotEmpty()) add("Unsuccessful " + failed.joinToString(",") { it.id })
+            val ok = task.evidence.filter { it.state == EvidenceState.OK }
+            if (ok.isNotEmpty()) add("Evidence " + ok.joinToString(",") { it.id }, if (room.small) 90 else 400)
+            val unresolved = task.evidence.lastOrNull { it.state == EvidenceState.STARTED ||
+                it.state == EvidenceState.INTERRUPTED && it.readOnly != true }
+            if (unresolved != null) add("Uncertain effect ${unresolved.id}. Do not repeat.")
+        }
+        if (room.small && task.plan.isNotEmpty()) add("Plan " + task.plan.joinToString(" / "), 75)
+        task.revisions.lastOrNull()?.let { if (!room.small) add(it.detail, 250) }
+        notes.drop(2).forEach { add(it.kind.words + it.text, if (room.small) 55 else 320) }
+        return room.cut(out.toString(), limit)
+    }
+
     private fun state(task: AgentTask, world: List<WorldFact>, mustFinish: Boolean): String {
         val sizes = PromptRoom.FULL
         val last = task.requests.lastOrNull()?.number ?: 0
         val head = buildString {
             append("Goal of the owner: ").append(task.goal)
-            append("\n\nKnown now:\n").append(world.joinToString("\n") { it.line() })
-            append("\n\nPlan:\n").append(if (task.plan.isEmpty()) "none yet" else task.plan.joinToString("\n"))
+            append("\n\nKnown now:\n").append(cut(world.joinToString("\n") { it.line() }, 3_600))
+            append("\n\nPlan:\n").append(if (task.plan.isEmpty()) "none yet" else
+                task.plan.take(MAX_STEPS).joinToString("\n") { cut(it, 230) })
         }
-        val notes = task.notes.takeLast(6).joinToString("\n") { it.kind.words + it.text }
+        val notes = workingMemory(task, sizes, minOf(3_200, (MAX_STATE - bytes(head) - 800).coerceAtLeast(0)))
         val tail = "\n\nLeft: ${task.requestsLeft} requests and ${task.callsLeft} tool calls." + if (mustFinish) " $NO_MORE" else ""
         val noteText = if (notes.isEmpty()) "" else "\n\nMessages:\n$notes"
         var room = MAX_STATE - bytes(head) - bytes(noteText) - bytes(tail) - 60
         // Newest results first, in full; what is left of the room goes to the first lines of the older ones.
         val lines = ArrayList<String>()
-        for (e in task.evidence.asReversed()) {
+        val requested = task.reading()
+        for (e in task.evidence.asReversed().sortedByDescending { it.id in requested }) {
             val fresh = e.request == last || e.id in task.reading()
             val body = cut(e.output, if (fresh) sizes.result else sizes.short)
             val line = title(e, task, sizes) + "\n" + body + if (body.length < e.output.length) " … ReadEvidence ${e.id} shows all" else ""
@@ -199,9 +240,7 @@ object AgentPrompts {
 
     /** Words of [query] in the name or the description of a tool. */
     fun search(query: String, offered: List<AgentToolSpec>, without: Set<String> = emptySet()): List<AgentToolSpec> {
-        val words = query.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length > 2 && it !in without }
-        return offered.map { t -> t to words.sumOf { w -> (if (w in t.name.lowercase()) 3 else 0) + (if (w in t.description.lowercase()) 1 else 0) } }
-            .filter { it.second > 0 }.sortedByDescending { it.second }.take(4).map { it.first }
+        return CapabilityOrder.rank(query, offered, without, emptyList()).map { it.spec }
     }
 
     /** UTF-8 bytes of [text] inside a JSON string, where quotes, line ends and control characters need more room. */

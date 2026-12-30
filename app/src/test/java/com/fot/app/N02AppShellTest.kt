@@ -1,28 +1,39 @@
 package com.fot.app
 
+import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.FotDestinations
 import com.fot.core.model.shell.FotNavGroups
+import com.fot.core.p23.qx.campaign.Campaign
+import com.fot.core.p23.qx.campaign.CampaignBook
+import com.fot.core.p23.qx.campaign.IdeaReader
+import com.fot.core.p23.qx.campaign.Permission
+import com.fot.core.p23.storage.P23JsonStore
 import com.fot.feature.autonomous.SettingsCategory
 import com.fot.feature.workspace.terminal.ChartToolboxTab
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -88,6 +99,16 @@ internal object ShellTestSupport {
             else -> r
         }
     }.sorted()
+
+    /** A campaign of the owner that has begun, as the phone keeps it. */
+    fun saveCampaign() {
+        // It asks Android for time at night. Here Android knows no battery, so its real watch for the charger would fail.
+        WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext())
+        val reading = IdeaReader.read("After a fast fall, Bitcoin often turns").reading!!
+        val c = Campaign("made", 1, 1L, "After a fast fall", "After a fast fall, Bitcoin often turns", reading, Permission(IdeaReader.markets.take(1), 14, 40, "0"), nights = listOf("2026-12-28", "2026-12-29"))
+        val file = File(ApplicationProvider.getApplicationContext<Context>().filesDir, "fot/p2.2/campaigns.json").apply { parentFile!!.mkdirs() }
+        assertTrue(P23JsonStore(file, CampaignBook.serializer()).save(CampaignBook(listOf(c))))
+    }
 
     fun shown(nav: NavHostController): String? = nav.currentBackStackEntry?.let { concreteRoute(it.destination.route, it.arguments) }
 }
@@ -199,7 +220,7 @@ class N02AppShellPhoneTest {
         rule.onNodeWithTag("fot_breadcrumbs").assertExists()
         rule.onNodeWithTag("fot_breadcrumb_0", useUnmergedTree = true).performClick()
         rule.waitForIdle()
-        assertEquals("research/discovery", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        assertEquals("research/autopilot", rule.runOnIdle { ShellTestSupport.shown(nav) })
         assertEquals("the sections have their own row", 0, count("fot_breadcrumbs"))
     }
 
@@ -208,7 +229,7 @@ class N02AppShellPhoneTest {
         launch()
         rule.onNodeWithTag("bottom_nav_research").performClick()
         rule.waitForIdle()
-        assertEquals("research/discovery", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        assertEquals("research/autopilot", rule.runOnIdle { ShellTestSupport.shown(nav) })
         ShellTestSupport.section(rule, "backtest_lab")
         assertEquals("research/backtest_lab", rule.runOnIdle { ShellTestSupport.shown(nav) })
         ShellTestSupport.section(rule, "knowledge")
@@ -223,6 +244,20 @@ class N02AppShellPhoneTest {
         rule.runOnIdle { nav.popBackStack() }
         rule.waitForIdle()
         assertEquals("terminal", rule.runOnIdle { ShellTestSupport.shown(nav) })
+    }
+
+    /** The autopilot says on the chart what it does, in one line, and only there. */
+    @Test
+    fun aCampaignHasOneLineBelowTheChart() {
+        ShellTestSupport.saveCampaign()
+        launch()
+        rule.waitUntil(20_000) { mainTurn(); count("autopilot_strip") == 1 }
+        rule.onNodeWithTag("autopilot_strip").assertTextContains("night 2 of 14", substring = true)
+        fun height(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.height
+        assertTrue("the chart keeps ${height("terminal_chart_pane_0") / height("fot_root")}", height("terminal_chart_pane_0") / height("fot_root") >= 0.70f)
+        rule.onNodeWithTag("bottom_nav_research").performClick()
+        rule.waitForIdle()
+        assertEquals(0, count("autopilot_strip"))
     }
 
     /** The directive of the owner: the chart gets nine tenths of the screen when the controls are away. */
@@ -288,7 +323,7 @@ class N02AppShellPhoneTest {
         rule.onNodeWithTag("master_ai_close").performClick()
         rule.waitForIdle()
         assertEquals(0, count("master_ai_sheet"))
-        assertEquals("research/discovery", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        assertEquals("research/autopilot", rule.runOnIdle { ShellTestSupport.shown(nav) })
     }
 
     @Test
@@ -336,6 +371,14 @@ class N02AppShellExpandedTest {
     }
 
     @Test
+    fun aCampaignStandsInTheStatusBarOfAWideScreen() {
+        ShellTestSupport.saveCampaign()
+        launch()
+        rule.waitUntil(20_000) { mainTurn(); rule.onAllNodes(hasText("night 2 of 14", substring = true) and hasTestTag("fot_global_status_jobs"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(rule.onAllNodesWithTag("autopilot_strip").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
     fun railShowsTheThreeScreensAndOpensTheSettingsPanel() {
         launch()
         val tags = rule.onAllNodes(ShellTestSupport.tagPrefix("rail_nav_")).fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag] }
@@ -354,7 +397,7 @@ class N02AppShellExpandedTest {
         rule.onNodeWithTag("settings_panel").assertDoesNotExist()
         rule.onNodeWithTag("rail_nav_research").performClick()
         rule.waitForIdle()
-        assertEquals("research/discovery", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        assertEquals("research/autopilot", rule.runOnIdle { ShellTestSupport.shown(nav) })
     }
 
     @Test

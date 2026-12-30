@@ -45,7 +45,7 @@ def strip_comments(text: str) -> str:
 
 def function_body(text: str, name: str) -> str | None:
     """The brace-balanced body of `fun name(`; None when absent."""
-    m = re.search(r"\bfun\s+" + re.escape(name) + r"\s*\(", text)
+    m = re.search(r"\bfun\s+(?:\w+\.)?" + re.escape(name) + r"\s*\(", text)
     if not m:
         return None
     # skip the parameter list: find the '{' that follows the closing ')' of the signature
@@ -100,6 +100,8 @@ FULL_SCREEN = re.compile(r"\bval fullChart = wholeChart \|\| currentRoute == Fot
 CHART = "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalScreen.kt"
 LAB_CHART = "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalBody.kt"
 LAB = "feature/autonomous/src/main/java/com/fot/feature/autonomous/OmegaLabScreen.kt"
+LAB_MARKET = str(Path(LAB).with_name("LabChart.kt"))
+LAB_REPLAY = str(Path(LAB).with_name("LabLevelReplay.kt"))
 
 
 def full_chart_problems(root: Path, host: str) -> list[str]:
@@ -120,8 +122,21 @@ def full_chart_problems(root: Path, host: str) -> list[str]:
     names = source is not None and "isSynthetic) \"SYNTHETIC DEMO\" else controller.feedBadge(" in source.group(0)
     if not names or "if (immersive) FullChartLine(" not in chart or not always(chart, "FullChartLine", "PriceSource("):
         problems.append(f"{CHART}: the line of the full chart must name the source of the prices")
-    lab = read(LAB)
-    if not names or not always(read(LAB_CHART), "ResearchChart", "PriceSource(") or "ResearchChart(" not in lab or "FotChartPane(" in lab:
+    # A mission and a campaign give their chart to one frame, which places it in both orientations. Every one of them,
+    # and the recorded replay, must go through the shared chart with the unconditional provenance label. None may drive
+    # the live terminal.
+    source_lab = strip_comments(read(LAB))
+    lab = function_body(source_lab, "OmegaLabScreen") or ""
+    campaign = function_body(source_lab, "CampaignLab") or ""
+    frame = function_body(source_lab, "LabFrame") or ""
+    market = function_body(strip_comments(read(LAB_MARKET)), "LabChart") or ""
+    replay = function_body(strip_comments(read(LAB_REPLAY)), "LabLevelReplay") or ""
+    if (not names or not always(read(LAB_CHART), "ResearchChart", "PriceSource(")
+            or any(body.count("LabChart(controller, m,") != 1 or body.count("LabFrame(") != 1 for body in (lab, campaign))
+            or len(re.findall(r"\bchart\(Modifier", frame)) != 2 or "LabLevelReplay(controller," not in lab
+            or "val pane = controller.labTerminal" not in market or "ResearchChart(pane," not in market
+            or "controller.newPlaybackPane()" not in replay or "ResearchChart(terminal," not in replay
+            or any("FotChartPane(" in body or "controller.terminal" in body for body in (lab, campaign, frame, market, replay))):
         problems.append(f"{LAB}: the chart of the Lab must name the source of the prices")
     return problems
 

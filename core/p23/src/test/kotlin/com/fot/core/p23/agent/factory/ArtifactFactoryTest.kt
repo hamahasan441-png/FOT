@@ -102,6 +102,18 @@ class ArtifactFactoryTest {
         assertTrue("one name, one kind", f.saveFormula("steps", formula, "x", "owner").reason().contains("something else"))
     }
 
+    @Test fun stepsRejectFractionalLookbacksAndCannotBeChangedByAMutableCaller() {
+        val f = factory()
+        fun steps(args: Map<String, String>) = f.saveWorkflow("study", listOf(ArtifactStep("StudyPatterns", args)), "shape", "owner")
+        assertTrue("integer" in steps(mapOf("shapeBars" to "8.5")).reason())
+        val params = mutableMapOf("shapeBars" to "8")
+        val item = steps(params).stored()
+        params["shapeBars"] = "500"
+        assertEquals("8", item.steps.single().args.getValue("shapeBars"))
+        assertEquals(item.hash, item.contentHash())
+        assertEquals(item, steps(mapOf("shapeBars" to "8")).stored())
+    }
+
     @Test fun aChangedFileMeetsTheSameChecksAgain() {
         val file = temp.root.resolve("artifacts.json")
         val f = factory(file)

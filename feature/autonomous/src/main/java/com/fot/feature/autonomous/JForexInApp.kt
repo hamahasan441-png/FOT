@@ -28,6 +28,7 @@ class JForexInApp internal constructor(
     class Hooks(
         val supported: Boolean = Build.VERSION.SDK_INT >= JForexDexer.MIN_API,
         val load: (jars: List<File>, dexDir: File, progress: (Int, Int) -> Unit) -> ClassLoader = { jars, dexDir, progress ->
+            JForexSdk.verify(jars)
             val dexed = JForexDexer.dex(jars, dexDir, progress)
             SdkClassLoader(dexed.joinToString(File.pathSeparator) { it.absolutePath }, JForexInApp::class.java.classLoader!!)
         },
@@ -71,10 +72,15 @@ class JForexInApp internal constructor(
     /** Downloads the SDK from the bank and checks every file. */
     fun download() {
         val sdk = sdk ?: return
-        if (busy || !available) return
-        phase = Phase.Working("Downloading the SDK from Dukascopy")
+        if (busy || !available || engine != null) return
+        loader = null
+        phase = Phase.Working("Checking the Dukascopy SDK")
         thread(name = "fot-jforex-download", isDaemon = true) {
-            val failure = runCatching { sdk.install { done, of -> publish { phase = Phase.Working("Downloading the SDK from Dukascopy: $done of $of files") } } }.exceptionOrNull()
+            val failure = runCatching {
+                sdk.install { done, of -> publish { phase = Phase.Working("Checking the Dukascopy SDK: $done of $of files") } }
+                val stamp = File(dir, "dex/stamp")
+                check(!stamp.exists() || stamp.delete()) { "Could not reset the Android SDK cache. Check free space and retry." }
+            }.exceptionOrNull()
             publish { phase = if (failure == null) Phase.Ready else Phase.Failed(failure.message ?: "The download failed: ${failure.javaClass.simpleName}.") }
         }
     }
@@ -86,14 +92,18 @@ class JForexInApp internal constructor(
         if (user.isBlank() || password.isEmpty()) { phase = Phase.Failed("Enter the login and the password of the demo account."); return }
         engine?.close()
         engine = null
-        phase = Phase.Working("Preparing")
+        phase = Phase.Working("Checking the saved JForex SDK")
         thread(name = "fot-jforex-login", isDaemon = true) {
+            var stage = LoginStage.SDK
             val failure = runCatching {
                 val load = loader ?: hooks.load(sdk.jars, File(dir, "dex")) { done, of ->
                     publish { phase = Phase.Working("Turning the SDK into Android code, once: $done of $of files. This takes some minutes.") }
                 }.also { loader = it }
-                publish { phase = Phase.Working("Logging in to Dukascopy. Connecting to the price server can take up to 2 minutes.") }
+                stage = LoginStage.ENGINE
+                publish { phase = Phase.Working("Starting the JForex price reader") }
                 val made = hooks.start(load, File(dir, "home").apply { mkdirs() })
+                stage = LoginStage.CONNECT
+                publish { phase = Phase.Working("Logging in to Dukascopy. Connecting to the price server can take up to 2 minutes.") }
                 try {
                     made.login(user, password)
                 } catch (e: Throwable) {
@@ -103,7 +113,7 @@ class JForexInApp internal constructor(
                 engine = made
             }.exceptionOrNull()
             publish {
-                phase = if (failure == null) Phase.LoggedIn else Phase.Failed(describe(failure))
+                phase = if (failure == null) Phase.LoggedIn else Phase.Failed(describe(stage, failure))
                 if (failure == null) onLoggedIn()
             }
         }
@@ -115,12 +125,29 @@ class JForexInApp internal constructor(
         if (!busy) phase = if (installed) Phase.Ready else Phase.NeedsDownload
     }
 
-    private fun describe(e: Throwable): String {
-        val text = e.message?.take(300)
-        return when (e) {
-            is LinkageError -> "This phone lacks a part of Java that the SDK needs (${e.javaClass.simpleName}: $text). Please send this text."
-            else -> "The login failed: ${e.javaClass.simpleName}${text?.let { ": $it" } ?: ""}"
+    private enum class LoginStage(val label: String) {
+        SDK("SDK preparation"), ENGINE("JForex startup"), CONNECT("Demo login and price connection")
+    }
+
+    private fun describe(stage: LoginStage, e: Throwable): String {
+        // Use the step and exception type only. A server message can contain credentials.
+        val causes = generateSequence(e) { it.cause }.take(8).toList()
+        val advice = when {
+            causes.any { it is javax.net.ssl.SSLException } ->
+                "Secure connection failed. Check the phone date, time and network."
+            causes.any { it is java.net.UnknownHostException } ->
+                "The Dukascopy address could not be resolved. Check Wi-Fi or mobile data."
+            causes.any { it is java.util.concurrent.TimeoutException || it is java.net.SocketTimeoutException } ->
+                "Dukascopy did not respond in time. Check your connection and try again."
+            causes.any { it is java.net.SocketException } ->
+                "Could not reach Dukascopy. Check your network and try again."
+            causes.any { it is LinkageError || it is ReflectiveOperationException } ->
+                "This device could not load JForex. Try Repair SDK or use the Termux bridge."
+            stage == LoginStage.SDK -> "Check free storage and use Repair SDK to verify the saved files."
+            stage == LoginStage.ENGINE -> "The reader could not start. Use Repair SDK or the Termux bridge."
+            else -> "Check the demo account login and password, then try again."
         }
+        return "${stage.label} failed (${causes.last().javaClass.simpleName}). $advice"
     }
 }
 

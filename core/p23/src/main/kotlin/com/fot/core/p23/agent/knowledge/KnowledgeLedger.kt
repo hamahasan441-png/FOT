@@ -59,7 +59,11 @@ class KnowledgeLedger(private val store: ResearchMemoryStore, private val nowMs:
         if (problems.isNotEmpty()) integrityHold = "Integrity failed: ${problems.first()} (${problems.size} problem(s)); new transitions blocked until a human reviews."
     }
 
-    fun record(claim: ClaimDraft, tier: KnowledgeTier, evidenceIds: List<String>, actor: String): LedgerResult {
+    fun record(claim: ClaimDraft, tier: KnowledgeTier, evidenceIds: List<String>, actor: String): LedgerResult =
+        record(claim, tier, evidenceIds, actor, "")
+
+    internal fun record(claim: ClaimDraft, tier: KnowledgeTier, evidenceIds: List<String>, actor: String,
+                        datasetFingerprint: String): LedgerResult {
         integrityHold?.let { return LedgerResult.Rejected(INTEGRITY_FAILED, it) }
         if (claim.runId.isBlank() || claim.statement.isBlank()) return LedgerResult.Rejected("INVALID_CLAIM", "runId and statement are required.")
         if (evidenceIds.isEmpty() || evidenceIds.any { it.isBlank() }) return LedgerResult.Rejected(EVIDENCE_REQUIRED, "Every claim cites evidence IDs.")
@@ -77,6 +81,7 @@ class KnowledgeLedger(private val store: ResearchMemoryStore, private val nowMs:
             id = id, runId = claim.runId, category = claim.category, statement = claim.statement, evidenceRefs = evidenceIds,
             limitations = claim.limitations, uncertaintyNote = "", recordedAtMs = at, symbol = claim.symbol, timeframe = claim.timeframe,
             regime = claim.regime, strategyVersion = claim.strategyVersion, datasetIds = claim.datasetIds, licenceCap = cap,
+            datasetFingerprint = datasetFingerprint,
             ledgerNote = capNote(claim), evidenceContext = claim.evidenceContext, subject = claim.subject,
         )
         val entry = appendTransition(base, null, tier, evidenceIds, actor, at, "Recorded at ${tier.displayName}.")

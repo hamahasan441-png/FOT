@@ -74,7 +74,7 @@ data class ResearchGoal(
     companion object {
         const val MAX_TEXT = 600
         private val names: Map<String, List<String>> = buildMap {
-            listOf("gold", "زێڕ", "زێر", "ئاڵتوون").forEach { put(it, listOf("XAU", "GOLD")) }
+            listOf("gold", "گۆڵد", "زێڕ", "زێر", "ئاڵتوون").forEach { put(it, listOf("XAU", "GOLD")) }
             listOf("silver", "زیو").forEach { put(it, listOf("XAG", "SILVER")) }
             listOf("platinum", "پلاتین").forEach { put(it, listOf("XPT", "PLATINUM")) }
             put("copper", listOf("XCU", "COPPER"))

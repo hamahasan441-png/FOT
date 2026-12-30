@@ -24,16 +24,21 @@ class LevelModel private constructor(private val center: DoubleArray, private va
     fun probability(test: LevelTest) = probability(test.chance, test.values)
     fun probability(visit: OpenLevelVisit) = probability(visit.chance, visit.values)
 
-    fun parameters(features: List<LevelFeature>): LevelModelParameters {
-        require(features.size == weights.size)
-        return LevelModelParameters(features.map { it.name }, center.toList(), scale.toList(), intercept, weights.toList())
+    fun parameters(features: List<LevelFeature>): LevelModelParameters = namedParameters(features.map { it.name })
+
+    /** Other versioned level studies reuse this exact fit with their own feature names. */
+    internal fun namedParameters(names: List<String>): LevelModelParameters {
+        require(names.size == weights.size)
+        return LevelModelParameters(names, center.toList(), scale.toList(), intercept, weights.toList())
     }
 
     companion object {
         /** Null when the parameters do not belong to the features that this version of the app computes. */
-        fun of(p: LevelModelParameters, features: List<LevelFeature>): LevelModel? {
+        fun of(p: LevelModelParameters, features: List<LevelFeature>): LevelModel? = fromNames(p, features.map { it.name })
+
+        internal fun fromNames(p: LevelModelParameters, names: List<String>): LevelModel? {
             val sizes = setOf(p.features.size, p.center.size, p.scale.size, p.weights.size)
-            if (p.features != features.map { it.name } || sizes.size != 1) return null
+            if (p.features != names || sizes.size != 1) return null
             if ((p.center + p.scale + p.weights + p.intercept).any { !it.isFinite() } || p.scale.any { it <= 0 }) return null
             return LevelModel(p.center.toDoubleArray(), p.scale.toDoubleArray(), p.intercept, p.weights.toDoubleArray())
         }

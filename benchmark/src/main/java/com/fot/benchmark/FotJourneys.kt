@@ -1,5 +1,6 @@
 package com.fot.benchmark
 
+import android.os.Build
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -7,15 +8,34 @@ import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
 
 const val FOT_PACKAGE = "com.fot.app"
 private const val UI_TIMEOUT_MS = 15_000L
 private const val RUN_TIMEOUT_MS = 60_000L
-private const val FIRST_START_MS = 3_000L
+private const val FIRST_START_MS = 30_000L
+
+private fun resource(tag: String) =
+    By.res(Pattern.compile("(?:com\\.fot\\.app:id/)?" + Pattern.quote(tag)))
+
+/** Report only layout geometry and test tags on the synthetic benchmark installation. */
+private fun MacrobenchmarkScope.missing(target: String): Nothing {
+    val controls = listOf("fot_root", "fot_shell_content", "first_market", "first_market_live",
+        "first_market_import", "first_market_terms", Tags.DEMO, Tags.CHART, Tags.RESEARCH,
+        "terminal_chart_pane_0", Tags.SECTIONS, "quant_section_list", Tags.BACKTEST_CONTENT,
+        Tags.RUN_BACKTEST, Tags.MESSAGE).filter { device.hasObject(resource(it)) }
+    val nodes = device.findObjects(By.pkg(FOT_PACKAGE))
+    val sizes = nodes.filter { it.isScrollable }.take(4).map { it.visibleBounds }
+    val tags = nodes.mapNotNull { it.resourceName }.filter { it.matches(Regex("[a-z_]{2,45}")) }.distinct().take(36)
+    val screen = device.findObject(resource("fot_shell_content"))?.visibleBounds
+    val hasTitle = device.hasObject(By.textContains("Choose a market"))
+    error("FOT UI missing $target, foreground=${device.currentPackageName}, visible=$controls, " +
+        "shell=$screen, marketTitle=$hasTitle, scrollable=$sizes, nodes=${nodes.size}, testTags=$tags")
+}
 
 fun MacrobenchmarkScope.waitForDescContains(desc: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 =
     device.wait(Until.findObject(By.descContains(desc)), timeoutMs)
-        ?: error("FOT UI: description not found: $desc")
+        ?: missing(desc)
 
 /** Starts the app from the launcher and waits until the terminal chart is on screen. */
 fun MacrobenchmarkScope.launchTerminal() {
@@ -28,7 +48,50 @@ fun MacrobenchmarkScope.launchTerminal() {
 
 /** A new phone asks for a market first. The measurements need no network, so they take the made-up prices. */
 fun MacrobenchmarkScope.chooseDemo() {
-    device.wait(Until.findObject(By.res(Tags.DEMO)), FIRST_START_MS)?.click()
+    val deadline = SystemClock.uptimeMillis() + FIRST_START_MS
+    var swipes = 0
+    while (SystemClock.uptimeMillis() < deadline) {
+        // An early snapshot may contain only navigation while the NavHost is still composing.
+        if (Build.VERSION.SDK_INT >= 34) uiAutomation.clearCache()
+        if (device.hasObject(By.descContains("Interactive chart"))) return
+        // A warm launch can resume the previous Backtest Lab result.
+        if (device.hasObject(resource(Tags.SECTIONS))) {
+            openChart()
+            return
+        }
+        val demo = device.findObject(resource(Tags.DEMO))
+            ?: device.findObject(By.text("Look around with made-up prices"))
+        if (demo != null && !demo.visibleBounds.isEmpty) {
+            demo.click()
+            return
+        }
+        if (swipes < 3 && scrollUpInside("first_market")) swipes++
+        else SystemClock.sleep(200)
+    }
+    missing("demo or interactive chart")
+}
+
+/** Scroll only inside the expected list. Always locate the real button again before clicking. */
+private fun MacrobenchmarkScope.scrollUpInside(container: String): Boolean {
+    // A Compose verticalScroll can expose its viewport without the test tag of the
+    // padded content. Fall back only to a single scrollable inside the FOT shell.
+    val content = device.findObject(resource("fot_shell_content"))?.visibleBounds
+    val view = device.findObject(resource(container)) ?: device.findObjects(By.pkg(FOT_PACKAGE).scrollable(true))
+        .singleOrNull { node ->
+            val bounds = node.visibleBounds
+            !bounds.isEmpty && bounds.height() > bounds.width() / 2 &&
+                (content == null || content.contains(bounds.centerX(), bounds.centerY()))
+        }
+    val rect = view?.visibleBounds ?: content?.takeIf {
+        container == "first_market" && (device.hasObject(By.textContains("Choose a market")) ||
+            device.hasObject(resource("first_market_import")))
+    } ?: return false
+    if (content != null && !rect.intersect(content)) return false
+    if (rect.isEmpty) return false
+    val margin = rect.height() / 4
+    device.swipe(rect.centerX(), rect.bottom - margin, rect.centerX(), rect.top + margin, 30)
+    device.waitForIdle(1_000L)
+    return true
 }
 
 /** For measurements of the start itself: the question for a market is answered before the first one. */
@@ -56,8 +119,22 @@ object Tags {
     const val MESSAGE = "quant_message"
 }
 
-fun MacrobenchmarkScope.waitForTag(tag: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 =
-    device.wait(Until.findObject(By.res(tag)), timeoutMs) ?: error("FOT UI: tag not found: $tag")
+fun MacrobenchmarkScope.waitForTag(tag: String, timeoutMs: Long = UI_TIMEOUT_MS): UiObject2 {
+    val container = when (tag) {
+        Tags.BACKTEST_LAB -> "quant_section_list"
+        Tags.RUN_BACKTEST -> Tags.BACKTEST_CONTENT
+        else -> null
+    }
+    if (container != null) {
+        device.wait(Until.hasObject(resource(container)), 1_000L)
+        repeat(6) {
+            val control = device.findObject(resource(tag))
+            if (control != null && !control.visibleBounds.isEmpty) return control
+            if (!scrollUpInside(container)) return@repeat
+        }
+    }
+    return device.wait(Until.findObject(resource(tag)), timeoutMs) ?: missing(tag)
+}
 
 /** Opens Research and its Backtest Lab section. */
 fun MacrobenchmarkScope.openBacktestLab() {
@@ -73,8 +150,8 @@ fun MacrobenchmarkScope.runBacktestLabToResult() {
     waitForTag(Tags.RUN_BACKTEST).click()
     waitForDescContains("Interactive chart")
     waitForTag(Tags.RESEARCH).click()
-    device.wait(Until.findObject(By.res(Tags.MESSAGE).textContains("Backtest Lab run")), RUN_TIMEOUT_MS)
-        ?: error("FOT UI: Backtest Lab run result not shown")
+    device.wait(Until.findObject(resource(Tags.MESSAGE).textContains("Backtest Lab run")), RUN_TIMEOUT_MS)
+        ?: missing("Backtest Lab run result")
     device.waitForIdle()
 }
 

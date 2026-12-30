@@ -3,6 +3,11 @@ package com.fot.core.p23.qx.mission
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
+import com.fot.core.p23.common.Hashing
+import com.fot.core.p23.qx.mission.levels.LevelArchive
+import com.fot.core.p23.qx.mission.levels.LevelRecord
+import com.fot.core.p23.qx.mission.levels.LevelRequest
+import com.fot.core.p23.qx.mission.levels.LevelRun
 import com.fot.core.p23.omega.dna.DnaSearch
 import com.fot.core.p23.omega.dna.MethodRecord
 import com.fot.core.p23.omega.dna.SearchEnd
@@ -13,7 +18,10 @@ import com.fot.core.p23.storage.StoreLoadResult
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.RandomAccessFile
+import java.nio.channels.OverlappingFileLockException
 
 /** The order of the work. A mission that stops goes on with the first step that is not in its log. */
 @Serializable
@@ -131,7 +139,28 @@ data class MissionData(
 enum class CandidateState { WAITING, TESTED, NOT_VALID, NOT_TESTED }
 
 /** What the owner chose in the form of a mission. The dates are the first and the last moment that may be read. */
-data class MissionForm(val datasetId: String, val fromMs: Long, val toMs: Long, val idea: String = "", val budget: MissionBudget = MissionBudget(), val model: String = "", val tournament: Boolean = false)
+@Serializable
+data class MissionForm(
+    val datasetId: String, val fromMs: Long, val toMs: Long, val idea: String = "",
+    val budget: MissionBudget = MissionBudget(), val model: String = "", val tournament: Boolean = false,
+    val levels: LevelRequest? = null, val requestId: String = "", val originalGoal: String = "",
+    val parentMission: String = "", val taskId: String = "",
+)
+
+/** A retry carries the same caller-generated request id. Only the owner may start a changed version. */
+@Serializable
+data class MissionMandate(
+    val form: MissionForm, val scheduledMs: Long?, val author: String, val version: Int = 1,
+    val automaticRange: Boolean = false,
+    val permissions: List<String> = listOf("read selected dataset", "historical validation", "save evidence"),
+    val excluded: List<String> = listOf("live orders", "strategy activation", "change scope", "open reserve outside validation"),
+    val evidence: List<String> = listOf("frozen baseline", "time-ordered tests", "costs", "reasoned verdict"),
+    val hash: String = "",
+) {
+    fun freeze() = copy(hash = Hashing.sha256(json.encodeToString(serializer(), copy(hash = ""))))
+    val intact get() = version == 1 && hash == freeze().hash
+    private companion object { val json = Json { encodeDefaults = true } }
+}
 
 @Serializable
 data class MissionCheck(val name: String, val outcome: String, val value: Double?, val reason: String)
@@ -240,8 +269,11 @@ data class ResearchMission(
     /** Earliest automatic start requested by the owner, in UTC milliseconds. */
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val notBeforeMs: Long? = null,
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val tournament: Boolean = false,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val mandate: MissionMandate? = null,
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val levelRun: LevelRun? = null,
 ) {
-    val canSuggest: Boolean get() = !tournament && suggestion == null && question == null && !queued &&
+    val levelRequest get() = mandate?.form?.levels
+    val canSuggest: Boolean get() = levelRequest == null && !tournament && suggestion == null && question == null && !queued &&
         (state == MissionState.RUNNING || state == MissionState.PAUSED) && !done(MissionStep.CANDIDATES) &&
         holdout == null && budget.maxCandidates >= 3
     val hasFeedbackSlot: Boolean get() = budget.aiProposals >= 2 && budget.maxCandidates >= 3 && question == null
@@ -310,22 +342,88 @@ data class LabSuggestion(val kind: LabBranch, val text: String = "") {
 /** One file for each mission. A damaged file blocks new missions, because it may reserve data. */
 class MissionStore(private val directory: File) {
     private val idPattern = Regex("^[a-f0-9-]{36}$")
-    private fun store(id: String) = P23JsonStore(File(directory, "$id.json"), ResearchMission.serializer())
+    private fun store(id: String) = P23JsonStore(File(directory, "$id.json"), ResearchMission.serializer(), maxSupportedSchemaVersion = 2)
+    internal val levelArchive = LevelArchive(directory)
+    internal val exposure = MissionExposure(directory)
 
-    @Synchronized fun ids(): List<String> = directory.listFiles().orEmpty().filter { it.isFile }.map { it.name.substringBefore(".json") }
+    /** Only the ordinary imported chart records a view. Lab windows already have a frozen scope. */
+    fun viewed(chart: com.fot.core.p23.marketdata.catalog.ChartDataset,
+               source: com.fot.core.p23.marketdata.catalog.DatasetManifest): Boolean = runCatching {
+        require(chart.datasetId == source.datasetId && chart.instrument.symbol == source.instrument &&
+            chart.series.isSynthetic == source.isSynthetic && chart.series.timeframe == source.resolution.timeframe)
+        exposure.viewed(chart, source.fingerprint, source.other?.instrument.orEmpty())
+    }.isSuccess
+
+    /** JVM and operating system locks cover two controllers, a worker and two simultaneous callbacks.
+     * The OS releases the lease at process death. Reading progress and signalling a pause never wait for it. */
+    internal fun <T> exclusive(name: String, busy: () -> T, action: () -> T): T {
+        require(name == "run" || name == "create")
+        check(directory.isDirectory || directory.mkdirs() || directory.isDirectory)
+        RandomAccessFile(File(directory, ".$name.lock"), "rw").use { file ->
+            val lease = try { file.channel.tryLock() } catch (_: OverlappingFileLockException) { null }
+            if (lease == null) return busy()
+            lease.use { return action() }
+        }
+    }
+
+    /** Explicitly excludes final prices and trades from charts, discovery exports and provider context. */
+    fun levelRecords(id: String): List<LevelRecord> {
+        val run = load(id)?.levelRun ?: return emptyList()
+        run.checkState()
+        return run.receipts.map { levelArchive.read(id, it) }
+    }
+
+    /** Reads one development ledger, including the immutable selection and its digest. */
+    fun levelRecord(id: String, index: Int): LevelRecord {
+        val run = checkNotNull(load(id)?.levelRun) { "The saved study is missing or damaged." }
+        run.checkState()
+        return levelArchive.read(id, requireNotNull(run.receipts.getOrNull(index)) { "No recorded outer test at this index." })
+    }
+
+    @Synchronized fun ids(): List<String> = directory.listFiles().orEmpty().filter { it.isFile && ".tmp-" !in it.name }.map { it.name.substringBefore(".json") }
         .filter { idPattern.matches(it) }.distinct().sorted()
 
     /** Null when the file is missing, damaged or only an older copy. */
     @Synchronized fun load(id: String): ResearchMission? {
         if (!idPattern.matches(id) || !store(id).file.isFile) return null
         val loaded = store(id).load() as? StoreLoadResult.Loaded ?: return null
-        return loaded.value.takeIf { !loaded.recoveredFromBackup && it.id == id }
+        val m = loaded.value
+        if (loaded.recoveredFromBackup || m.id != id || m.mandate?.intact == false) return null
+        val run = m.levelRun
+        if (run != null && (run.plan.missionId != id || m.levelRequest != run.plan.request ||
+                runCatching { run.checkState() }.isFailure)) return null
+        return m
     }
 
     @Synchronized fun save(mission: ResearchMission) {
+        check(idPattern.matches(mission.id) && mission.mandate?.intact != false)
         val s = store(mission.id)
-        check(idPattern.matches(mission.id) && s.save(mission)) { s.lastSaveWarning ?: "The mission could not be saved." }
+        val version = if (mission.mandate != null || mission.levelRun != null) 2 else 1
+        synchronized(writes[mission.id.hashCode() and 31]) {
+            val previous = if (s.file.exists()) checkNotNull(load(mission.id)) { "Damaged checkpoint. No earlier file was replaced." }
+            else {
+                check(!File(s.file.path + ".bak1").exists() && !File(s.file.path + ".bak2").exists() &&
+                    File(directory, "quarantine").listFiles()?.none { it.name.startsWith(s.file.name) } != false) {
+                    "Original checkpoint missing. No replacement was created."
+                }
+                null
+            }
+            check(previous?.mandate == null || previous.mandate == mission.mandate) { "A saved mandate cannot be replaced." }
+            previous?.levelRun?.let { prior ->
+                val now = checkNotNull(mission.levelRun)
+                check(prior.plan == now.plan && prior.choices == now.choices.take(prior.choices.size) &&
+                    prior.receipts == now.receipts.take(prior.receipts.size) &&
+                    (prior.validation == null || prior.validation == now.validation) &&
+                    (prior.finalChoice == null || prior.finalChoice == now.finalChoice) &&
+                    (prior.final == null || prior.final == now.final)) { "The saved study cannot be rolled back." }
+            }
+            exposure.protect(mission, previous) {
+                check(s.saveAs(mission, version)) { s.lastSaveWarning ?: "The mission could not be saved." }
+            }
+        }
     }
+
+    private companion object { val writes = Array(32) { Any() } }
 
     // The disk copy is authoritative on restart. The map only bridges an in-flight
     // worker's older snapshot until its next checkpoint, without rereading a file on every trial.
@@ -355,7 +453,9 @@ class MissionStore(private val directory: File) {
     /** All missions, newest first, or null when one cannot be read. */
     @Synchronized fun all(): List<ResearchMission>? {
         if (!directory.exists()) return emptyList()
-        if (File(directory, "quarantine").listFiles().orEmpty().isNotEmpty()) return null
+        if (!directory.isDirectory || directory.listFiles() == null) return null
+        val quarantine = File(directory, "quarantine")
+        if (quarantine.exists() && quarantine.listFiles()?.isEmpty() != true || exposure.records() == null) return null
         return ids().map { load(it) ?: return null }.sortedWith(compareByDescending<ResearchMission> { it.createdAtMs }.thenBy { it.id })
     }
 

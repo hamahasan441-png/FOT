@@ -82,6 +82,7 @@ import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStore
 import com.fot.core.p23.qx.mission.MissionTurn
 import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.core.p23.qx.mission.ofCampaign
 import com.fot.core.p23.omega.director.MissionDirector
 import com.fot.core.p23.marketdata.catalog.ChartDataset
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
@@ -152,6 +153,7 @@ import java.util.Locale
  * with Master AI is a sheet over every screen. Each section resolves to its catalog entry through [destination].
  */
 enum class QuantDestination(val label: String, val tag: String, val hub: DestinationGroup, /** What it holds, in the list of sections. */ val about: String) {
+    AUTOPILOT("Autopilot", "autopilot", DestinationGroup.RESEARCH, "Your idea, what FOT does with it by itself, and the engines that it found"),
     DISCOVERY("Discovery", "discovery", DestinationGroup.RESEARCH, "Research missions, pattern studies, scans and frozen plans"),
     BACKTEST_LAB("Backtest Lab", "backtest_lab", DestinationGroup.RESEARCH, "Backtest, comparison and walk-forward"),
     STRATEGY_LAB("Strategy Lab", "strategy_lab", DestinationGroup.RESEARCH, "Versions of rules, promotion gates and your approval"),
@@ -212,7 +214,7 @@ class AutonomousController(
 
     /** Shows running research on the chart while it runs, and keeps the steps of each run. */
     val research: LiveResearch = LiveResearch(if (persist) File(dir, "ai-visual.json") else null, if (persist) File(dir, "research-journal") else null)
-        .also { it.openMarket = ::showResearchMarket }
+        .also { it.openMarket = ::showResearchMarket; it.mayShow = ::researchDestination }
     private val labRuns = java.util.concurrent.atomic.AtomicInteger()
 
     val experimentStore: ImmutableExperimentStore = ImmutableExperimentStore(if (persist) File(dir, "experiments.json") else null, nowMs)
@@ -663,6 +665,10 @@ class AutonomousController(
         terminal.readings.context = ::readingContext
         terminal.readings.trades = trades
         terminal.readings.reader.judge = facade.exams::judge
+        // Asked on the thread of the reader. The list is read from the storage once.
+        val speakers = com.fot.core.p23.omega.found.FoundSpeakers { foundEngines?.all().orEmpty() }
+        terminal.readings.reader.found = speakers::of
+        facade.toolBackend.found = speakers::of
         terminal.readings.costsPct = { price -> com.fot.core.p23.omega.exam.ExamDesk.roundTripPct(chartCosts(), price) }
         terminal.readings.costLimitPct = { orders.view?.limits?.costOfRiskPct }
         // Tools run on their own thread; this must not take the lock of the controller.
@@ -721,7 +727,7 @@ class AutonomousController(
         private set
 
     /** The section that was open last, so that Research opens where it was left. */
-    var lastSection: QuantDestination = QuantDestination.DISCOVERY
+    var lastSection: QuantDestination = QuantDestination.AUTOPILOT
         private set
     var selectedTemplateId: String by mutableStateOf(terminal.state.templateId)
         private set
@@ -889,6 +895,7 @@ class AutonomousController(
         terminal.datasetFor(pane)?.let { return it.series.copy(timeframe = pane.timeframe(), candles = terminal.candlesFor(terminal.state.activePaneIndex, pane)) }
         val snapshot = terminal.snapshotFor(pane)
         val base = orchestrator.buildMarketSeries(snapshot)
+        if (terminal.bankAnalysisPaused(pane)) return base.copy(candles = emptyList())
         val visible = terminal.candlesFor(terminal.state.activePaneIndex, pane)
         return if (visible.size == snapshot.candles.size) base else base.copy(candles = visible)
     }
@@ -905,6 +912,8 @@ class AutonomousController(
             series.isSynthetic -> Triple("demo", com.fot.core.p23.qx.QxSourceKind.SYNTHETIC_DEMO, "SYNTHETIC")
             terminal.isDataset(pane) -> Triple("imported dataset", com.fot.core.p23.qx.QxSourceKind.DECLARED_HISTORICAL, "DECLARED")
             // The feed of FOT keeps finished candles only.
+            terminal.isLive(pane) && LiveSources.isJForex(terminal.instrumentFor(pane)) ->
+                Triple("Dukascopy", com.fot.core.p23.qx.QxSourceKind.EXCHANGE_CLOSED_BARS, "ACCOUNT MARKET DATA")
             terminal.isLive(pane) -> Triple("Binance Spot", com.fot.core.p23.qx.QxSourceKind.EXCHANGE_CLOSED_BARS, "PUBLIC MARKET DATA")
             else -> Triple("unverified chart", com.fot.core.p23.qx.QxSourceKind.UNVERIFIED_LIVE, "UNKNOWN")
         }
@@ -960,25 +969,44 @@ class AutonomousController(
             versionStore, plans, qxBridge, experimentStore, missionStore, p23Facade.memoryStore, catalog, forwardTests, errorBudget, terminal::realNowMs)
     }
 
-    /** Researches at night without being asked. Off until the owner switches it on. */
-    val researcher: ResearcherController by lazy {
+    /** Engines that FOT made from rules that passed every test. Nobody hears one before the owner gives it a voice. */
+    private val foundEngines by lazy {
+        val catalog = datasetCatalog
+        val plans = qxPlanStore
+        if (!persist || catalog == null || plans == null) null else com.fot.core.p23.omega.found.FoundEngines(File(dir, "found-engines.json"), silentLooks, plans,
+            { com.fot.core.p23.v4.protocol.ResearchProtocol.experiment(experimentStore, it)?.verdict }, catalog, { errorBudget }, terminal::realNowMs)
+    }
+    private val researcherCore by lazy {
         val runner = missionRunner
         val made = evolution
-        ResearcherController(this, if (runner == null || made == null) null else com.fot.core.p23.qx.researcher.Researcher(
-            File(dir, "researcher.json"), missionStore, runner, datasetCatalog!!, com.fot.core.p23.qx.mission.EarlierResearch(qxPlanStore!!, experimentStore, missionStore), versionStore, made, forwardTests::all, qxTrials),
-            File(dir.parentFile, "researcher-download"), archiveTransport)
+        if (runner == null || made == null) null else com.fot.core.p23.qx.researcher.Researcher(
+            File(dir, "researcher.json"), missionStore, runner, datasetCatalog!!, com.fot.core.p23.qx.mission.EarlierResearch(qxPlanStore!!, experimentStore, missionStore), versionStore, made, forwardTests::all, qxTrials,
+            keeps = { symbol, timeframe -> foundEngines?.keepsFrom(symbol, timeframe) })
+    }
+    /** Researches at night without being asked. Off until the owner switches it on. */
+    val researcher: ResearcherController by lazy { ResearcherController(this, researcherCore, File(dir.parentFile, "researcher-download"), archiveTransport) }
+    /** Ideas of the owner that FOT works on by itself, inside of one permission. */
+    val campaigns: CampaignController by lazy {
+        val made = lazy {
+            val runner = missionRunner
+            val prices = researcherCore
+            val engines = foundEngines
+            if (runner == null || prices == null || engines == null) null else com.fot.core.p23.qx.campaign.Campaigns(File(dir, "campaigns.json"), missionStore, runner, datasetCatalog!!, engines, prices, terminal::realNowMs)
+        }
+        CampaignController(this, missionRunner != null && evolution != null, made, lazy { foundEngines }, lazy { researcherCore })
     }
     private val forwardTests by lazy { com.fot.core.p23.qx.evolution.forwardTests(File(dir, "forward-tests")) }
+    private val silentLooks by lazy { com.fot.core.p23.omega.found.silentLooks(File(dir, "found-looks")) }
     private val levelModelTests by lazy { com.fot.core.p23.qx.evolution.levelModelTests(File(dir, "level-models")) }
 
     /** What all tests on new bars together may still get wrong. */
-    private val errorBudget by lazy { com.fot.core.p23.qx.evolution.ErrorLedger(forwardTests::all, levelModelTests::all) }
+    private val errorBudget by lazy { com.fot.core.p23.qx.evolution.ErrorLedger(forwardTests::all, levelModelTests::all, silentLooks::all) }
 
     private val levelModels: com.fot.core.p23.qx.evolution.LevelModels? by lazy {
         val catalog = datasetCatalog
         val plans = qxPlanStore
         if (catalog == null || plans == null) null else com.fot.core.p23.qx.evolution.LevelModels(File(dir, "level-models"), catalog, ::qxDevelopmentLimit,
-            com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, levelModelTests, errorBudget, nowMs)
+            com.fot.core.p23.qx.mission.SeenData(catalog, p23Facade.memoryStore, plans, missionStore)::until, p23Facade.memoryStore, levelModelTests, errorBudget, plans::developmentLimitFrom, nowMs)
     }
     val models: LevelModelVersions by lazy { LevelModelVersions(this, levelModels) }
 
@@ -1226,16 +1254,23 @@ class AutonomousController(
         worker.execute { loadChartDataset(market.datasetId, open = true, untilMs = untilMs?.let { chartPartEnd(market.datasetId, it) }, most = ChartDatasets.MAX_RESEARCH_BARS) { terminal.updateActivePane(timeframeLabel = timeframe.label); shown() } }
     }
 
-    /** Shows the bars that [m] researches, so that the Lab never stands on another market. */
-    internal fun showMissionMarket(m: ResearchMission) {
-        val d = m.data ?: return
-        val end = if (d.developmentToMs > 0L) d.developmentToMs else d.lastMs
-        val step = d.timeframe.minutes * 60_000L
-        showResearchMarket(com.fot.core.autonomous.live.LiveMarket(d.instrument, d.timeframe.label, d.datasetId, false), end) {
-            // A mission that works moves the chart itself.
-            if (!missionRunning) terminal.bringIntoView(maxOf(d.fromMs, end - EVIDENCE_BARS * step), end)
-        }
+    /** A disposable historical view. Even legacy stores that read on initialization use a
+     * different directory. No live-feed subscription, layout or owner drawings are inherited. */
+    private var labView: Pair<String, TerminalController>? = null
+    val labTerminal: TerminalController get() {
+        val id = mission?.id.orEmpty()
+        return labView?.takeIf { it.first == id }?.second ?: TerminalController(File(dir, "lab-preview"), persist = false)
+            .also { labView = id to it }
     }
+    internal fun newPlaybackPane() = TerminalController(File(dir, "lab-playback"), persist = false)
+    private fun researchDestination(id: String, on: TerminalController?): Boolean {
+        val inLab = on != null && on === labView?.second
+        if (inLab) return id == mission?.id
+        return id != missionNow && id != mission?.id && missions.none { it.id == id }
+    }
+
+    /** Reads one verified window for playback. Holdout records have no playback route. */
+    internal fun labRecord(id: String, index: Int) = missionStore.levelRecord(id, index)
 
     /** Opens a dataset and brings the bars from [fromMs] to [toMs] into view. Reads the file on another thread. */
     internal fun showPlacesOnChart(datasetId: String, timeframe: String, fromMs: Long, toMs: Long) {
@@ -1295,8 +1330,12 @@ class AutonomousController(
 
     private fun readChartPart(datasetId: String, untilMs: Long?, most: Int = ChartDatasets.MAX_BARS): ProviderResult<ChartDataset> {
         val catalog = datasetCatalog ?: return ProviderResult.Failure("NO_CATALOG", "No dataset catalog is available.")
-        return runCatching { ChartDatasets.load(catalog, datasetId, untilMs, most, ::qxDevelopmentLimit) }
-            .getOrElse { ProviderResult.Failure("UNREADABLE", "The dataset cannot be read: ${it.message ?: it.javaClass.simpleName}") }
+        return runCatching {
+            val chart = ChartDatasets.load(catalog, datasetId, untilMs, most, ::qxDevelopmentLimit)
+            if (chart is ProviderResult.Success && persist && !missionStore.viewed(chart.value, checkNotNull(catalog.get(datasetId))))
+                ProviderResult.Failure("EXPOSURE_UNKNOWN", "The historical view could not be recorded. Check storage before opening these imported bars.")
+            else chart
+        }.getOrElse { ProviderResult.Failure("UNREADABLE", "The dataset cannot be read: ${it.message ?: it.javaClass.simpleName}") }
     }
 
     private fun loadChartDataset(datasetId: String, open: Boolean, untilMs: Long? = null, most: Int = ChartDatasets.MAX_BARS, shown: () -> Unit = {}) {
@@ -1334,7 +1373,8 @@ class AutonomousController(
     // QX uses the existing experiment, memory, strategy version and catalog stores.
     private val qxBridge by lazy { com.fot.core.p23.qx.QxResearchBridge(datasetResolver()) }
     private val qxPlanStore by lazy {
-        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge, missionStore::developmentLimit, { datasetCatalog?.sameBars(it) ?: setOf(it) }) else null
+        if (persist) com.fot.core.p23.qx.QxFrozenPlanStore(File(dir, "qx-frozen-plans"), qxBridge, missionStore::developmentLimit,
+            { datasetCatalog?.researchScope(it) ?: setOf(it) }, { datasetCatalog?.coverageEnd(it) }) else null
     }
     private val qxTrials by lazy {
         if (persist) com.fot.core.autonomous.stats.TrialRegistry(File(dir, "qx-trials/registry.jsonl")) else null
@@ -1391,7 +1431,7 @@ class AutonomousController(
                 val direct = missionModel
                 if (m.budget.aiCapUsd.isEmpty() || direct == null) proposeQxDraft(range, m.model, goal, m.goal.text)
                 else directIdea(range, m.model, goal, m.goal.text)?.let { direct(it, m.budget.aiCapUsd) } ?: com.fot.core.p23.qx.QxDiscoveryResult.Blocked("The dataset cannot be used.")
-            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts, searches = searchLists, storedBytes = storedResearch::bytes)
+            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts, searches = searchLists, storedBytes = storedResearch::bytes, quotes = quoteArchive, calendar = news.list.history)
     }
     /** What research keeps on this phone. The SDK of the broker and market data have limits of their own. */
     internal val storedResearch = StoredBytes(dir, setOf("jforex"))
@@ -1437,17 +1477,34 @@ class AutonomousController(
     }
 
     /** Saves and starts a mission. Returns why it cannot start, or null. */
-    internal fun createMission(text: String, budget: MissionBudget, model: String, datasetId: String, ask: MissionModel, notBeforeMs: Long? = null): String? {
+    internal fun createMission(text: String, budget: MissionBudget, model: String, datasetId: String, ask: MissionModel,
+        notBeforeMs: Long? = null, requestId: String = "", original: String = ""): String? {
         val runner = missionRunner ?: return "Research needs storage, which this session does not have."
         if (backups?.working != null) return "A backup is being saved or restored. Start the research when it is done."
-        return begin(runner.create(text, budget, model, datasetId, notBeforeMs), ask)
+        return begin(runner.create(text, budget, model, datasetId, notBeforeMs, requestId, original), ask)
     }
 
-    /** The same from the form with exact days. */
-    internal fun createMission(form: MissionForm, ask: MissionModel, notBeforeMs: Long? = null): String? {
-        val runner = missionRunner ?: return "Research needs storage, which this session does not have."
-        if (backups?.working != null) return "A backup is being saved or restored. Start the research when it is done."
-        return begin(runner.create(form, notBeforeMs = notBeforeMs), ask)
+    /** Capture the reviewed inputs at the click. Catalog checks, historical reservations and the
+     * durable write run on the controller worker. Only a saved result can join the existing queue.
+     * A repeated callback (including after rotation) has the same durable request ID. */
+    internal fun authorize(
+        ask: MissionModel,
+        create: (MissionRunner) -> MissionRunner.Created,
+        complete: (String?) -> Unit,
+    ) {
+        inBackground {
+            val result = try {
+                val runner = missionRunner
+                when {
+                    runner == null -> MissionRunner.Created.Refused("Research needs storage, which this session does not have.")
+                    backups?.working != null -> MissionRunner.Created.Refused("A backup is in progress. Try again when it finishes.")
+                    else -> create(runner)
+                }
+            } catch (e: Exception) {
+                MissionRunner.Created.Refused(e.message?.take(180) ?: "The mission could not be saved.")
+            }
+            publish { complete(begin(result, ask)) }
+        }
     }
 
     private fun begin(made: MissionRunner.Created, ask: MissionModel): String? = when (made) {
@@ -1455,7 +1512,9 @@ class AutonomousController(
         is MissionRunner.Created.Saved -> {
             newestMission = made.mission
             val time = made.mission.notBeforeMs
-            if (time != null) {
+            if (made.reused) {
+                if (!missionActive) mission = made.mission
+            } else if (time != null) {
                 ownerModel = ask
                 if (!missionActive) mission = made.mission
                 missions = listOf(made.mission) + missions.filterNot { it.id == made.mission.id }
@@ -1491,7 +1550,10 @@ class AutonomousController(
     }
 
     /** The datasets that a mission can use. */
-    internal fun missionSources(): List<MissionSource> = datasetCatalog?.list().orEmpty().filter { MissionRunner.refuses(it) == null }.mapNotNull(MissionSource::of)
+    internal fun missionSources(includeLevelFixtures: Boolean = false): List<MissionSource> =
+        datasetCatalog?.list().orEmpty().filter { MissionRunner.refuses(it) == null ||
+            includeLevelFixtures && it.isSynthetic && it.resolution.timeframe == com.fot.core.model.Timeframe.M5 &&
+            com.fot.core.p23.qx.mission.levels.LevelRequest.isGold(it.instrument) }.mapNotNull(MissionSource::of)
 
     /** Every strategy that the searches of a mission have tried. Reads files, so it is not for the main thread. */
     internal fun suggestBranch(id: String, idea: com.fot.core.p23.qx.mission.LabSuggestion, finished: (Boolean) -> Unit) {
@@ -1524,6 +1586,7 @@ class AutonomousController(
                 if (byOwner && missionStore.load(id)?.notBeforeMs != null) runner.queue(id, null)
                 if (acceptShorter || datasetId.isNotEmpty()) runner.answer(id, acceptShorter, datasetId)
                 val saved = missionStore.load(id)
+                if (!byOwner && saved?.waitsForOwner == true) return@runCatching saved
                 saved?.let { if (power.rules.inBackground) runCatching { power.finishLater(it.budget.aiProposals > 0) }.noted("Asking Android to finish the mission later") }
                 research.run(id, byOwner = byOwner, active = { !token.isCancelled }) { power.guard(token, { charger(saved) }) { runner.run(id, token) { now -> publish { mission = now } } } }
             }
@@ -1593,8 +1656,11 @@ class AutonomousController(
     /** True while a mission that FOT chose itself works or waits. */
     internal val researcherMission: Boolean get() = (missionNow.ifEmpty { null } ?: missionWaits.get())?.let(missionStore::load)?.question != null
 
-    /** A mission that FOT chose follows the switch of the researcher for the charger as well. */
-    private fun charger(m: ResearchMission?): String? = if (m?.question != null) researcher.needsCharger() else null
+    /** True while a mission of a campaign works or waits. */
+    internal val campaignMission: Boolean get() = (missionNow.ifEmpty { null } ?: missionWaits.get())?.let(missionStore::load)?.ofCampaign == true
+
+    /** A mission that FOT chose follows the rule for the charger of the researcher or of its campaign as well. */
+    private fun charger(m: ResearchMission?): String? = if (m?.question != null) researcher.needsCharger(m.ofCampaign) else null
 
     private fun goOnWhenThePhoneIsReady(id: String) {
         val m = missionStore.load(id)
@@ -1632,6 +1698,8 @@ class AutonomousController(
     /** The mission stops at the next safe point and goes on only when the owner says so. Until then the queue rests as well. */
     fun pauseMission() {
         power.holdQueue(true)
+        // Its campaign would begin the test again in the same night.
+        if (campaignMission) return campaigns.pauseActive()
         stopMission()
     }
 
@@ -1707,6 +1775,9 @@ class AutonomousController(
         (qxDiscoveryLoop?.run(id, token) ?: com.fot.core.p23.qx.QxBatchResult.Blocked("Persistent discovery storage unavailable.")).also { refreshChartDatasets() }
 
     /** Not locked by a running test: the chart asks this too. */
+    internal fun labDevelopmentLimit(datasetId: String, fromMs: Long): Long? =
+        if (persist) qxPlanStore?.developmentLimitFrom(datasetId, fromMs) else Long.MAX_VALUE
+
     fun qxDevelopmentLimit(datasetId: String): Long? =
         if (persist) qxPlanStore?.developmentLimit(datasetId) else Long.MAX_VALUE
 

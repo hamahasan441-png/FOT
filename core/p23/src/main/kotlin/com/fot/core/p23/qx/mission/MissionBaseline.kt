@@ -58,6 +58,14 @@ data class MissionBaseline(
         private val json = Json { encodeDefaults = true }
         private fun hashOf(b: MissionBaseline) = Hashing.sha256(json.encodeToString(serializer(), b.copy(hash = "")))
 
+        internal fun levels(m: ResearchMission, nowMs: Long): MissionBaseline {
+            val p = checkNotNull(m.levelRun).plan
+            val d = checkNotNull(m.data)
+            return MissionBaseline(m.goal.text, "Predict a first touch and compare a close back beyond the zone with waiting for confirmation after costs.",
+                d.datasetId, d.fingerprint, d.fromMs, d.developmentToMs, d.developmentBars, d.costs, p.request.seed.toString(),
+                listOf(p.version, p.hash), listOf(Benchmark("No trade", 0.0, 0.0, 0)), nowMs).let { it.copy(hash = hashOf(it)) }
+        }
+
         fun of(m: ResearchMission, series: MarketSeries, nowMs: Long): MissionBaseline {
             val d = m.data!!
             val c = series.candles

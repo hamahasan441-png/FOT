@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.p23.marketdata.fetch.DownloadTransport
@@ -141,6 +142,7 @@ class DukascopyTest {
 
     /** A made-up bank behind the SDK steps, because the SDK is not part of FOT. */
     private class MadeBank(private val more: List<BankMarket.Listing> = emptyList()) : BankMarket {
+        @Volatile var delayMs = 0L
         override val state = BankMarket.State.CONNECTED
         override val demo = true
         override fun serverTime() = System.currentTimeMillis()
@@ -152,20 +154,24 @@ class DukascopyTest {
             val end = minOf(running, (until ?: Long.MAX_VALUE) / step * step)
             val first = since?.let { (it + step - 1) / step * step } ?: (end - limit * step)
             val closed = generateSequence(first) { it + step }.takeWhile { it < end }.take(limit).map { BankMarket.Bar(it, 1.1, 1.2, 1.0, 1.15, 2.0) }.toList()
-            return BankMarket.Bars(closed, null, BankMarket.Quote(2400.5, 2400.9, serverTime()), serverTime())
+            return BankMarket.Bars(closed, null, BankMarket.Quote(2400.5, 2400.9, serverTime() - delayMs), serverTime())
         }
     }
 
     @Test
     fun theOwnerLogsInInsideFotSeesEveryInstrumentAndGoldLive() {
         val dir = temp.newFolder()
+        val bank = MadeBank()
         val logins = ArrayList<Pair<String, String>>()
         val hooks = JForexInApp.Hooks(
             supported = true,
             load = { _, _, progress -> progress(1, 1); javaClass.classLoader!! },
             start = { _, _ -> object : JForexInApp.BankMarketLogin {
-                override val market: BankMarket = MadeBank()
-                override fun login(user: String, password: String) { logins += user to password }
+                override val market: BankMarket = bank
+                override fun login(user: String, password: String) {
+                    if (user == "rejected") error("Provider echoed $password")
+                    logins += user to password
+                }
                 override fun close() {}
             } },
         )
@@ -182,11 +188,23 @@ class DukascopyTest {
 
         rule.onNodeWithTag("bank_download").assertExists()
         rule.onNodeWithTag("bank_user").assertDoesNotExist()
+        click("bank_import")
+        rule.onNodeWithTag("dataset_import").assertExists()
+        click("bank_import")
+        rule.onNodeWithTag("dataset_import").assertDoesNotExist()
         // The files are there as if the owner had downloaded them.
         com.fot.core.p23.marketdata.live.jforex.JForexSdk.LOCKED.forEach { File(sdkDir, it.name).writeText("") }
         c.live.inApp.logout()
         rule.waitForIdle()
-        rule.onNodeWithTag("bank_user").performScrollTo().performTextInput("demo-user")
+        rule.onNodeWithTag("bank_user").performScrollTo().performTextInput("rejected")
+        rule.onNodeWithTag("bank_password").performScrollTo().performTextInput("private-value")
+        click("bank_login")
+        until { c.live.inApp.phase is JForexInApp.Phase.Failed }
+        assertFalse((c.live.inApp.phase as JForexInApp.Phase.Failed).text.contains("private-value"))
+        assertTrue((c.live.inApp.phase as JForexInApp.Phase.Failed).text.contains("Demo login and price connection"))
+        rule.onNodeWithTag("bank_repair").assertExists()
+        assertFalse(t.liveSettings.bridgeActive)
+        rule.onNodeWithTag("bank_user").performScrollTo().performTextReplacement("demo-user")
         rule.onNodeWithTag("bank_password").performScrollTo().performTextInput("secret")
         click("bank_login")
         until { t.liveSettings.bridgeActive && c.live.bankInstruments.isNotEmpty() }
@@ -206,6 +224,19 @@ class DukascopyTest {
         assertEquals("LIVE", t.feedBadge(t.state.activePane()))
         assertTrue(rule.onAllNodesWithText("Bid 2400.5, ask 2400.9", substring = true).fetchSemanticsNodes().isNotEmpty())
 
+        rule.onNodeWithTag("bank_monitor_DUKASCOPY:XAUUSD").assertExists()
+        rule.onNodeWithTag("bank_spread_DUKASCOPY:XAUUSD").assertExists()
+        assertFalse(t.bankAnalysisPaused())
+        bank.delayMs = 90_000
+        until { t.bankAnalysisPaused() && t.feedBadge(t.state.activePane()) != "LIVE" }
+        assertTrue(t.candlesFor(0).isNotEmpty())
+        assertTrue(c.activeSeries().candles.isEmpty())
+        assertNull(t.snrzRequest(hidden = true))
+        rule.onNodeWithTag("bank_spread_DUKASCOPY:XAUUSD").assertDoesNotExist()
+        bank.delayMs = 0
+        until { !t.bankAnalysisPaused() && t.feedBadge(t.state.activePane()) == "LIVE" }
+        assertTrue(c.activeSeries().candles.isNotEmpty())
+        rule.onNodeWithTag("bank_spread_DUKASCOPY:XAUUSD").assertExists()
         click("bank_logout")
         until { t.feedBadge(t.state.activePane()) != "LIVE" }
         assertFalse(t.liveSettings.bridgeActive)
@@ -281,6 +312,12 @@ class DukascopyTest {
         until { t.liveSettings.instruments.size == 2 }
         until { rule.onAllNodesWithTag("keep_start").fetchSemanticsNodes().isNotEmpty() }
         click("keep_market_XAUUSD")
+        click("keep_days_365")
+        click("keep_frame_M1")
+        rule.onNodeWithTag("keep_days_365").assertDoesNotExist()
+        click("keep_days_7")
+        click("keep_frame_M30")
+        rule.onNodeWithTag("keep_days_365").assertExists()
         click("keep_frame_H4")
         click("keep_days_30")
         click("keep_start")

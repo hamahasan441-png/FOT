@@ -93,6 +93,7 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
             QuantActionRow {
                 FotButton("Send", onClick = { ask(text) }, enabled = text.isNotBlank() && !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_send")
                 FotButton("Speak", onClick = listen, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_speak")
+                if (controller.campaigns.missing == null) FotButton("Test it as an idea", onClick = { controller.campaigns.newIdea(text); text = ""; spoken = false }, enabled = text.isNotBlank() && !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_idea")
                 if (spoken) FotButton("Discard", onClick = { text = ""; spoken = false }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_discard")
                 if (speaker.speaking) FotButton("Stop reading", onClick = speaker::stop, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_stop_reading")
                 if (chat.messages.isNotEmpty()) FotButton("Clear", onClick = chat::clear, enabled = !chat.busy, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_clear")
@@ -138,15 +139,24 @@ private fun Turn(controller: AutonomousController, chat: MasterAiChat, question:
             if (a.source.isNotEmpty()) Text(a.source, style = type.caption, color = colors.textMuted)
             a.warnings.forEach { FotNotice(it, tone = colors.warning) }
             if (a.missionId.isNotEmpty()) MissionProgress(controller, a.missionId, onOpenChart, onSection)
+            var review by rememberSaveable(a.id, a.atMs) { mutableStateOf(false) }
             var open by remember(a.id) { mutableStateOf(false) }
             val wanted = chat.source?.takeIf { it.answer == a.id }
             LaunchedEffect(wanted) { if (wanted != null) open = true }
             QuantActionRow {
-                a.actions.forEach { action -> FotButton(action.label, onClick = { chat.act(a, action) }, enabled = !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_action_${action.kind.name.lowercase()}") }
+                a.actions.forEach { action -> FotButton(action.label, onClick = {
+                    if (chat.needsForm(action)) review = !review else chat.act(a, action)
+                }, enabled = !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_action_${action.kind.name.lowercase()}") }
                 if (a.evidence.isNotEmpty()) FotFilterChip("Evidence (${a.evidence.size})", open, { open = !open }, testTag = "chat_evidence_${a.id}")
                 if (chat.canAsk(a)) FotButton("Ask ${AiModelRef.name(chat.settings.model)}", onClick = { chat.askModel(a) }, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_ask_model_${a.id}")
                 FotButton("Read aloud", onClick = { read(a.text) }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_read_${a.id}")
                 if (a.source.isNotEmpty() && a.evidence.any { it.ref.startsWith("B") }) FotButton("Show the chart", onClick = onOpenChart, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL)
+            }
+            if (review && a.actions.any(chat::needsForm)) {
+                NewMission(controller, chat.missionModel(), proposal = a) {
+                    controller.newestMission?.let { made -> chat.linked(question, a, made) }
+                    review = false
+                }
             }
             if (open) a.evidence.forEach { e ->
                 val marks = controller.terminal.marks
@@ -254,6 +264,17 @@ private fun TaskProgress(tasks: MasterAiTasks, t: AgentTask, onOpenChart: () -> 
         if (!t.state.finished) t.plan.forEach { Text(it, style = type.caption, color = colors.textSecondary) }
         spent(t)?.let { FotKeyValueRow("Counted by the provider", it) }
         TaskSteps(t, running, tasks.progress.takeIf { running })
+        if (t.revisions.size > 1 || t.choices.isNotEmpty()) {
+            var showHistory by rememberSaveable(t.id, "plan") { mutableStateOf(false) }
+            FotButton(if (showHistory) "Hide decisions" else "Plan and evidence", onClick = { showHistory = !showHistory },
+                variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_task_history")
+            if (showHistory) {
+                t.revisions.forEach { r ->
+                    Text("v${r.version} · ${r.why} · ${r.detail} ${r.evidence.joinToString()}", style = type.caption, color = colors.textSecondary)
+                }
+                t.choices.forEach { Text(it, style = type.caption, color = colors.textSecondary) }
+            }
+        }
         if (t.message.isNotEmpty()) FotNotice(t.message, tone = if (t.state == AgentTaskState.ASKS) colors.info else colors.warning, testTag = "chat_task_message")
         if (t.state == AgentTaskState.DONE && !t.reviewed) Text("No independent check accepted this answer.", style = type.caption, color = colors.warning)
         if (t.evidence.any { it.tool in MasterAiTasks.ON_CHART && it.state == EvidenceState.OK }) QuantActionRow {

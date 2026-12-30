@@ -44,31 +44,34 @@ class P23JsonStore<T>(
     private val backup1: File get() = File(file.parentFile, file.name + ".bak1")
     private val backup2: File get() = File(file.parentFile, file.name + ".bak2")
 
-    fun load(): StoreLoadResult<T> {
-        if (!file.exists()) {
-            if (!backup1.exists() && !backup2.exists()) return StoreLoadResult.Empty()
+    private val lock get() = locks[file.absolutePath.hashCode() and 63]
+
+    fun load(): StoreLoadResult<T> = synchronized(lock) {
+        val primary = if (file.exists()) readFile(file) else null
+        if (primary is StoreLoadResult.Loaded) return primary
+        val damaged = mutableListOf<Pair<File, StoreLoadResult.Corrupt>>()
+        if (primary is StoreLoadResult.Corrupt) damaged += file to primary
+        var recovered: StoreLoadResult.Loaded<T>? = null
+        for (backup in listOf(backup1, backup2)) {
+            if (damaged.any { it.second.newerSchema } || !backup.exists()) continue
+            when (val result = readFile(backup)) {
+                is StoreLoadResult.Loaded -> { recovered = result; break }
+                is StoreLoadResult.Corrupt -> damaged += backup to result
+                else -> Unit
+            }
         }
-        val primaryResult = if (file.exists()) readFile(file) else null
-        if (primaryResult is StoreLoadResult.Loaded) return primaryResult
-        if (primaryResult is StoreLoadResult.Corrupt && primaryResult.newerSchema) {
+        // Never roll back past a version we do not understand, even on a backup-only restore.
+        damaged.firstOrNull { it.second.newerSchema }?.let {
             blockedByNewerSchema = true
-            return primaryResult
+            return it.second
         }
-        val backupResult = listOf(backup1, backup2).firstNotNullOfOrNull { backup ->
-            if (backup.exists()) readFile(backup) else null
+        val first = damaged.firstOrNull()
+        val path = damaged.mapNotNull { (source, _) -> runCatching { quarantine(source) }.getOrNull() }.firstOrNull()
+        when {
+            recovered != null -> recovered.copy(recoveredFromBackup = true)
+            first != null -> first.second.copy(quarantineFile = path?.absolutePath)
+            else -> StoreLoadResult.Empty()
         }
-        if (primaryResult is StoreLoadResult.Corrupt) {
-            val quarantined = runCatching { quarantine(file) }.getOrNull()
-            if (backupResult is StoreLoadResult.Loaded) {
-                return backupResult.copy(recoveredFromBackup = true)
-            }
-            if (backupResult is StoreLoadResult.Corrupt) {
-                runCatching { quarantine(backup1) }
-                return StoreLoadResult.Corrupt("Primary and backup are corrupt. Primary: ${primaryResult.message}. Backup: ${backupResult.message}", quarantined?.absolutePath)
-            }
-            return primaryResult.copy(quarantineFile = quarantined?.absolutePath)
-        }
-        return backupResult ?: StoreLoadResult.Empty(hadFiles = file.exists() || backup1.exists() || backup2.exists())
     }
 
     private fun readFile(source: File): StoreLoadResult<T> {
@@ -94,81 +97,126 @@ class P23JsonStore<T>(
         return StoreLoadResult.Loaded(decoded)
     }
 
-    fun save(value: T): Boolean {
+    fun save(value: T): Boolean = saveAs(value, schemaVersion)
+
+    /** Upgrade only on a successful write. A fresh writer must also honour a newer envelope on disk. */
+    fun saveAs(value: T, version: Int): Boolean = synchronized(lock) {
+        require(version in schemaVersion..maxSupportedSchemaVersion)
         lastSaveWarning = null
+        if (file.exists() && !file.isFile) {
+            lastSaveWarning = "Storage path is not a regular file: ${file.name}"
+            return false
+        }
+        val current = if (file.isFile) file else if (backup1.isFile) backup1 else backup2
+        if (current.isFile) {
+            val existing = runCatching {
+                val prefix = current.bufferedReader().use { reader ->
+                    val chars = CharArray(96)
+                    String(chars, 0, reader.read(chars).coerceAtLeast(0))
+                }
+                heading.find(prefix)?.groupValues?.get(1)?.toIntOrNull() ?: run {
+                    val root = json.parseToJsonElement(current.readText()) as JsonObject
+                    (root["schemaVersion"] as JsonPrimitive).content.toInt()
+                }
+            }.getOrNull()
+            if (existing == null) {
+                lastSaveWarning = "Unreadable schema. Load and recover ${current.name} before saving."
+                return false
+            }
+            if (existing > version) blockedByNewerSchema = true
+        }
         if (blockedByNewerSchema) {
             lastSaveWarning = "Refusing to overwrite a newer unsupported schema file: ${file.name}"
             return false
         }
-        return runCatching { saveInternal(value) }.getOrElse { error ->
+        return runCatching { saveInternal(value, version) }.getOrElse { error ->
             lastSaveWarning = "Persistence failed for ${file.name}: ${error.javaClass.simpleName}: ${error.message ?: "unknown error"}"
             false
         }
     }
 
-    private fun saveInternal(value: T): Boolean {
+    private companion object {
+        val locks = Array(64) { Any() }
+        val heading = Regex("""^\{"schemaVersion":([0-9]+),""")
+    }
+
+    private fun saveInternal(value: T, version: Int): Boolean {
         val parent = file.parentFile
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+        if (parent != null && !parent.isDirectory && !parent.mkdirs() && !parent.isDirectory) {
             lastSaveWarning = "Could not create directory for ${file.name}"
             return false
         }
         val payloadText = json.encodeToString(serializer, value)
         val payloadElement = json.parseToJsonElement(payloadText)
         val envelope = buildJsonObject {
-            put("schemaVersion", schemaVersion)
+            put("schemaVersion", version)
             put("writtenAtEpochMs", nowMs())
             put("payloadSha256", Hashing.sha256(payloadElement.toString()))
             put("payload", payloadElement)
         }
         val text = json.encodeToString(JsonObject.serializer(), envelope)
-        val tmp = File(parent, file.name + ".tmp-" + System.nanoTime())
-        FileOutputStream(tmp).use { out ->
-            out.write(text.toByteArray(Charsets.UTF_8))
-            out.flush()
-            out.fd.sync()
-        }
-        val verifyText = tmp.readText(Charsets.UTF_8)
-        if (verifyText != text) {
-            tmp.delete()
-            lastSaveWarning = "Written temp file verification failed for ${file.name}; original file untouched."
-            return false
-        }
-        if (file.exists()) {
-            // Keep recoverable backups of the previous file without deleting valid older backup data.
-            if (backup1.exists()) {
-                Files.copy(backup1.toPath(), backup2.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
-            Files.copy(file.toPath(), backup1.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            try {
-                FileChannel.open(backup1.toPath(), StandardOpenOption.WRITE).use { it.force(true) }
-            } catch (_: Exception) {
-                // fsync of backup is best-effort on filesystems that do not support it.
-            }
-        }
+        val tmp = temporary(file)
         try {
-            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (_: Exception) {
-            runCatching { Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING) }.getOrElse {
-                tmp.delete()
-                lastSaveWarning = "Atomic replacement failed for ${file.name}; previous file preserved."
+            FileOutputStream(tmp).use { out ->
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.flush()
+                out.fd.sync()
+            }
+            if (tmp.readText(Charsets.UTF_8) != text) {
+                lastSaveWarning = "Written temp file verification failed for ${file.name}. Original file untouched."
                 return false
             }
+            if (file.exists()) {
+                // Both copies are staged. A full volume must not truncate an older good backup.
+                if (backup1.isFile) backup(backup1, backup2)
+                backup(file, backup1)
+            }
+            replace(tmp, file)
+            syncParent(file)
+            if (readFile(file) !is StoreLoadResult.Loaded) {
+                lastSaveWarning = "Post-write verification failed for ${file.name}. Previous backups preserved."
+                return false
+            }
+            return true
+        } finally {
+            if (tmp.exists()) tmp.delete()
         }
-        val readBack = readFile(file)
-        if (readBack !is StoreLoadResult.Loaded) {
-            lastSaveWarning = "Post-write verification failed for ${file.name}; previous backups preserved."
-            return false
-        }
-        return true
     }
 
-    fun quarantine(source: File = file): File? {
-        if (!source.exists()) return null
+    private fun temporary(target: File) =
+        File(target.parentFile, target.name + ".tmp-" + java.util.UUID.randomUUID())
+
+    private fun backup(source: File, target: File) {
+        val staged = temporary(target)
+        try {
+            Files.copy(source.toPath(), staged.toPath())
+            FileChannel.open(staged.toPath(), StandardOpenOption.WRITE).use { it.force(true) }
+            replace(staged, target)
+        } finally {
+            if (staged.exists()) staged.delete()
+        }
+    }
+
+    private fun replace(staged: File, target: File) {
+        try {
+            Files.move(staged.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
+            // Same-directory rename on Android. Never unlink the target first.
+            if (!staged.renameTo(target)) throw e
+        }
+    }
+
+    private fun syncParent(target: File) {
+        // Directory handles are unsupported by some Android file providers.
+        runCatching { FileChannel.open(target.parentFile.toPath(), StandardOpenOption.READ).use { it.force(true) } }
+    }
+
+    fun quarantine(source: File = file): File? = synchronized(lock) {
+        if (!source.isFile) return null
         val dir = File(source.parentFile, "quarantine").apply { mkdirs() }
-        val stamp = nowMs()
-        val target = File(dir, "${source.name}.corrupt-$stamp")
-        Files.copy(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        source.delete()
-        return target
+        val target = File(dir, "${source.name}.corrupt-${nowMs()}-${java.util.UUID.randomUUID()}")
+        replace(source, target)
+        syncParent(target)
+        target
     }
 }

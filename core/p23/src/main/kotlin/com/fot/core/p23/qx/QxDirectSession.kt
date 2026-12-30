@@ -90,8 +90,11 @@ class QxDirectSession internal constructor(
         val prior = ledger.total() ?: return QxPreview.Blocked("Budget ledger unavailable or corrupt.")
         if (cap <= prior) return QxPreview.Blocked("Lifetime reservation cap exhausted.")
         this.model = model
-        this.build = build
-        val text = build().messages.joinToString("\n") { it.content }
+        this.build = {
+            val request = build()
+            request.copy(messages = request.messages.map { it.copy(content = com.fot.core.p23.agent.loop.ProviderText.clean(it.content)) })
+        }
+        val text = this.build().messages.joinToString("\n") { it.content }
         if (QxDirectPolicy.minimumInputTokens(text) > contract.INPUT)
             return QxPreview.Blocked("Question exceeds the input limit.")
         return try {
@@ -155,6 +158,7 @@ class QxDirectSession internal constructor(
             key = secret
             if (secret.size !in 16..512 || secret.any { it.toInt() !in 33..126 } || !fresh())
                 return block("Invalid credential, cancelled or expired.")
+            if (String(secret, Charsets.US_ASCII) in payload) return block("The request contains protected credentials.")
             val booking = ledger.reserve(id, check.estimatedUpperUsd, quote.capUsd)
             if (booking is QxBudgetLedger.Result.Blocked) return block(booking.reason)
             reserved = true

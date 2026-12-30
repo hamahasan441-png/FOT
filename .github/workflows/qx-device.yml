@@ -73,6 +73,18 @@ jobs:
             grep -Fq 'OK (1 test)' "$RUNNER_TEMP/mission-$phase.txt"
             adb shell am force-stop com.fot.qx.zoocheck
           done
+          # No AI key, network feed or market data. Restore a frozen level choice, then
+          # start another process to retrieve the verified report from Master AI.
+          adb shell cmd connectivity airplane-mode enable
+          adb shell settings get global airplane_mode_on | tr -d "\r" | grep -qx 1
+          for phase in prepare resume evidence; do
+            adb shell am instrument -w -r -e class com.fot.feature.autonomous.LevelRestartDeviceTest -e phase "$phase" com.fot.qx.zoocheck/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/level-$phase.txt"
+            grep -Fq 'OK (1 test)' "$RUNNER_TEMP/level-$phase.txt"
+            grep -Fq "fot_level=synthetic $phase OK" "$RUNNER_TEMP/level-$phase.txt"
+            adb shell am force-stop com.fot.qx.zoocheck
+            if adb shell pidof com.fot.qx.zoocheck; then exit 1; fi
+          done
+          adb shell cmd connectivity airplane-mode disable
           # Their windows must not cover the app.
           adb uninstall com.fot.qx.zoocheck
           adb uninstall com.fot.qx.devicecheck
@@ -87,4 +99,5 @@ jobs:
             ${{ runner.temp }}/verify.txt
             ${{ runner.temp }}/zoo.txt
             ${{ runner.temp }}/mission-*.txt
+            ${{ runner.temp }}/level-*.txt
             ${{ runner.temp }}/app-start.txt

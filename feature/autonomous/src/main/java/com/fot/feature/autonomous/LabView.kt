@@ -137,8 +137,8 @@ internal object LabView {
     fun counters(m: ResearchMission, tried: Int, storedBytes: Long, phone: PhoneState?, usedMemory: Long, mostMemory: Long, left: Long): List<LabCounter> = buildList {
         fun part(used: Number, most: Number) = if (most.toDouble() > 0) (used.toDouble() / most.toDouble()).toFloat().coerceIn(0f, 1f) else null
         add(LabCounter("Working time at the last save", "${m.usedMs / 60_000} of ${m.budget.maxMinutes} min", part(m.usedMs, m.budget.maxMinutes * 60_000L)))
-        if (m.budget.searchTrials > 0) add(LabCounter("Strategies tried", if (tried <= m.budget.searchTrials) "$tried of ${m.budget.searchTrials}" else "${m.budget.searchTrials} and ${tried - m.budget.searchTrials} after the tests", part(tried, m.budget.searchTrials)))
-        val tested = m.candidates.count { it.state == CandidateState.TESTED }
+        if (m.budget.searchTrials > 0) add(LabCounter(if (m.levelRequest != null) "Selection and equation trials" else "Strategies tried", if (tried <= m.budget.searchTrials) "$tried of ${m.budget.searchTrials}" else "${m.budget.searchTrials} and ${tried - m.budget.searchTrials} after the tests", part(tried, m.budget.searchTrials)))
+        val tested = m.levelRun?.testedRules ?: m.candidates.count { it.state == CandidateState.TESTED }
         add(LabCounter("Rules tested in full", "$tested of at most ${m.budget.maxCandidates}", part(tested, m.budget.maxCandidates)))
         add(LabCounter("AI requests", if (m.budget.aiProposals == 0) "None allowed" else "${m.aiRequests} of ${m.budget.aiProposals}", if (m.budget.aiProposals == 0) null else part(m.aiRequests, m.budget.aiProposals)))
         if (m.storedAtStart >= 0) (storedBytes - m.storedAtStart).coerceAtLeast(0L).let { add(LabCounter("Storage since the start", "${storageSize(it)} of ${m.budget.maxStorageMb} MB", part(it, m.budget.maxStorageMb * 1_048_576L))) }

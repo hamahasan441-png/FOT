@@ -37,6 +37,65 @@ class ToolRegistryHardeningTest {
         ToolExecutionContext(perms, nowMs = now, cancellation = cancellation, enforceAgentAllowlist = false)
 
     @Test
+    fun workersStartOnlyForAdmittedWorkAndCloseWithTheRegistry() {
+        val registry = AgentToolRegistry(listOf(descriptor("Read", 2_000)))
+        val call = AgentToolCall("Read", "tester")
+        val run = ToolExecutor { _, _ -> mapOf("status" to "OK") }
+        try {
+            assertEquals(0, registry.metrics().pooledThreads)
+            val denied = registry.invoke(call, customContext().copy(permissions = emptySet()), run)
+            assertEquals("PERMISSION_DENIED", (denied as ToolResult.Failure).code)
+            assertEquals(0, registry.metrics().pooledThreads)
+            assertTrue(registry.invoke(call, customContext(), run) is ToolResult.Success)
+            assertEquals(1, registry.metrics().pooledThreads)
+        } finally {
+            registry.close()
+        }
+        assertEquals(0, registry.metrics().pooledThreads)
+        assertEquals(0, registry.metrics().active)
+    }
+
+    @Test
+    fun limitsApplyToEscapedOutputAndNegativeRequestsAreRejectedBeforeDispatch() {
+        val d = descriptor("Bounded", 2000).let { it.copy(resourceLimits = it.resourceLimits.copy(maxOutputBytes = 12)) }
+        val registry = AgentToolRegistry(listOf(d))
+        val call = AgentToolCall(d.name, "tester")
+        var count = 0
+        fun invoke(bars: Int, x: String) = registry.invoke(call.copy(requestedBars = bars), customContext(), ToolExecutor { _, _ ->
+            count++
+            mapOf("x" to x)
+        })
+        assertTrue(invoke(0, "abcd") is ToolResult.Success)
+        assertEquals("RESOURCE_LIMIT_OUTPUT", (invoke(1, "ئئئ") as ToolResult.Failure).code)
+        assertEquals("RESOURCE_LIMIT_OUTPUT", (invoke(1, "\n\n\n") as ToolResult.Failure).code)
+        assertEquals("RESOURCE_LIMIT_BARS", (invoke(-1, "private") as ToolResult.Failure).code)
+        assertEquals(3, count)
+        assertEquals(4, registry.auditLog().size)
+        assertFalse(registry.auditLog().toString().contains("private"))
+    }
+
+    @Test
+    fun onlyReadOperationsUseTheBoundedRetryPolicy() {
+        fun run(effect: String): Int {
+            val d = descriptor("Read", 2000).copy(maxRetries = 2, idempotent = true, sideEffect = effect)
+            val registry = AgentToolRegistry(listOf(d))
+            var calls = 0
+            val result = registry.invoke(AgentToolCall(d.name, "tester"), customContext(), ToolExecutor { _, _ ->
+                calls++
+                if (calls < 3) throw com.fot.core.p23.agent.ToolRetryableException("transient")
+                mapOf("x" to "bounded")
+            })
+            if (effect == "NONE") {
+                assertEquals(3, (result as ToolResult.Success).attempts)
+                assertEquals(2L, registry.metrics().retried)
+            } else assertFalse((result as ToolResult.Failure).retryable)
+            return calls
+        }
+        assertEquals(3, run("NONE"))
+        assertEquals(1, run("ARTIFACT"))
+    }
+
+    @Test
     fun timeoutDiscardsLateResultCancelsTokenAndBlocksMutation() {
         val cancellation = ToolCancellation()
         val mutatedAfterTimeout = AtomicBoolean(false)

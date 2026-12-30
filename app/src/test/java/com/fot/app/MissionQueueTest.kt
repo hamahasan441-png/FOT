@@ -49,7 +49,13 @@ class MissionQueueTest {
     private fun click(tag: String) = rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
     private fun count(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
     private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 90_000) { mainTurn(); condition() }
-    private fun another(text: String) { click("work_another"); rule.waitForIdle(); write(text); rule.waitForIdle() }
+    private fun another(text: String) {
+        click("work_another")
+        rule.waitForIdle()
+        write(text)
+        waitUntil { count("mission_start") == 0 }
+        rule.waitForIdle()
+    }
     private fun write(text: String) { rule.onNodeWithTag("mission_text").performTextInput(text); click("mission_rules_1"); click("mission_start") }
 
     @Test
@@ -60,6 +66,7 @@ class MissionQueueTest {
         rule.waitForIdle()
         rule.onNodeWithTag("work_empty").assertExists()
         write("Gold M5: find a trend rule")
+        waitUntil { c.missionRunning }
         assertTrue(c.missionRunning)
         rule.waitForIdle()
         val first = c.mission!!.id
