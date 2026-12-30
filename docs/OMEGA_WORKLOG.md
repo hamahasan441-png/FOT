@@ -893,3 +893,22 @@ Recheck the five named tests, preservation, the full module suite, the verified 
 fixture, assembly, dependency audit and lint. Keep the physical-device and real-market
 checks separate. The short commit for this change and its final results belong to the
 verification record accompanying the debug APK.
+
+## 2026-12-30 • Android 15 emulator and CI hardware access
+
+The [Android 15 persistence job](https://github.com/hamahasan441-png/FOT/actions/runs/52660870431)
+on `9808e5f0` passed both process phases for credentials and budgets, the factor-library
+test and both mission-restart phases. App launch checks found Chart, Research, Settings
+and Master AI after first launch, recreation, force-stop and a prepared restore. These
+are emulator observations. The local app test task passed 433/433, including the former
+RuleVersionsUiTest timeout. All 32 cases in the focused JVM rerun passed. The full
+[push check](https://github.com/hamahasan441-png/FOT/actions/runs/52660709018) passed
+module tests, preservation and the independent synthetic replay checks.
+
+The [optional managed-device run](https://github.com/hamahasan441-png/FOT/actions/runs/52660877640)
+stopped at Pixel 6 setup after five attempts. Its x86_64 emulator could not access
+hardware acceleration. Use the same user-scoped KVM ACL as the persistence job and
+check acceleration before Gradle. Collect Macrobenchmark and BaselineProfile in
+separate jobs so one's failure cannot skip the other or erase its evidence. Both stay
+opt-in, emulator only, with unchanged test iterations and constraints. The Android app
+sources and local debug APK are unchanged by this workflow repair.
