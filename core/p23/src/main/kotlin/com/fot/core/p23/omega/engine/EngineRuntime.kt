@@ -29,12 +29,14 @@ object EngineRegistry {
 }
 
 /** The results of all engines at one time. */
-class Readings(val asOfMs: Long, val results: Map<EngineId, EngineResult<*>>, /** How long the last calculation of each engine took. */ val nanos: Map<EngineId, Long> = emptyMap()) {
+class Readings(val asOfMs: Long, val results: Map<EngineId, EngineResult<*>>, /** How long the last calculation of each engine took. */ val nanos: Map<EngineId, Long> = emptyMap(),
+    /** What the found engines with a voice said. */
+    val found: List<Evidence> = emptyList()) {
     fun ready(id: EngineId): EngineResult.Ready<*>? = results[id] as? EngineResult.Ready<*>
     /** The output of [engine], or null when it has none now. */
     @Suppress("UNCHECKED_CAST")
     fun <O : Any> of(engine: OmegaEngine<O>): O? = (results[engine.id] as? EngineResult.Ready<O>)?.output
-    val evidence: List<Evidence> get() = results.values.filterIsInstance<EngineResult.Ready<*>>().flatMap { it.evidence }
+    val evidence: List<Evidence> get() = results.values.filterIsInstance<EngineResult.Ready<*>>().flatMap { it.evidence } + found
 }
 
 /**

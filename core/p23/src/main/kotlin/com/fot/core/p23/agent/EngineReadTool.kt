@@ -10,6 +10,7 @@ import com.fot.core.p23.omega.chart.ReadingWords
 import com.fot.core.p23.omega.engine.CrossMarkets
 import com.fot.core.p23.omega.engine.EngineInput
 import com.fot.core.p23.omega.engine.EngineRuntime
+import com.fot.core.p23.omega.engine.FoundVoice
 import com.fot.core.p23.omega.engine.SignalTrack
 import com.fot.core.p23.omega.engine.WorldModel
 import com.fot.core.p23.omega.engine.priceText
@@ -25,7 +26,7 @@ internal object EngineReadTool {
     const val NAME = "ReadEngines"
 
     /** [asOfMs] is the time of a replay, or 0. Only finished bars are read. */
-    fun read(series: MarketSeries, nowMs: Long, asOfMs: Long, context: ReadingContext, judge: (ReadMarket) -> Judgement?): Map<String, String> {
+    fun read(series: MarketSeries, nowMs: Long, asOfMs: Long, context: ReadingContext, judge: (ReadMarket) -> Judgement?, found: (ReadMarket) -> FoundVoice? = { null }): Map<String, String> {
         val step = series.timeframe.minutes * 60_000L
         val last = series.candles.lastOrNull() ?: error("The visible series has no bar.")
         // Made prices do not follow the clock.
@@ -35,7 +36,7 @@ internal object EngineReadTool {
         val scope = ToolExecutionScope.current()
         val market = ReadMarket(series.symbol, series.timeframe.label, series.feedId)
         val judgement = judge(market)
-        val (world, readings) = WorldModel.read(input, EngineRuntime(), judgement?.muted.orEmpty(), CrossMarkets.read(input, context.others)) { scope?.requireActive(); false }
+        val (world, readings) = WorldModel.read(input, EngineRuntime(), judgement?.muted.orEmpty(), CrossMarkets.read(input, context.others), found(market)) { scope?.requireActive(); false }
         val r = ChartReading(market, at, world, readings, null, emptyList(), input.last?.close, SignalTrack(0, 0, 0, null, null), 0)
         fun facts(mode: ReadingMode) = ReadingWords.facts(mode, r, ::priceText) { it.toString() }
         return mapOf(

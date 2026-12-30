@@ -11,6 +11,7 @@ import com.fot.core.p23.omega.engine.EngineId
 import com.fot.core.p23.omega.engine.EngineInput
 import com.fot.core.p23.omega.engine.EngineRuntime
 import com.fot.core.p23.omega.engine.Evidence
+import com.fot.core.p23.omega.engine.FoundVoice
 import com.fot.core.p23.omega.engine.OmegaBus
 import com.fot.core.p23.omega.engine.OmegaEvent
 import com.fot.core.p23.omega.engine.Readings
@@ -111,6 +112,8 @@ class ChartReader(
     @Volatile private var off = false
     /** What the exams say about a market. It may read a file, so it is asked on the thread of the reader. */
     @Volatile var judge: (ReadMarket) -> Judgement? = { null }
+    /** The found engines that speak on a market. Asked on the thread of the reader. */
+    @Volatile var found: (ReadMarket) -> FoundVoice? = { null }
     /** After a reading of the running bar, the next one waits this many times as long as the last one took. */
     @Volatile var rest: () -> Int = { 9 }
     /** The last reading that was published. Only the worker uses it. */
@@ -139,7 +142,7 @@ class ChartReader(
         var due: SignalRecord? = null
         try {
             val input = inputOf(request)
-            due = save(request, input, WorldModel.read(input, away, judge(request.market)?.muted.orEmpty(), CrossMarkets.read(input, request.context.others)) { false }.first)
+            due = save(request, input, WorldModel.read(input, away, judge(request.market)?.muted.orEmpty(), CrossMarkets.read(input, request.context.others), found(request.market)) { false }.first)
         } catch (e: RuntimeException) {
             onProblem("The market could not be read: ${e.javaClass.simpleName}.")
         } finally { done(due) }
@@ -179,10 +182,11 @@ class ChartReader(
         val input = inputOf(r)
         val judgement = judge(r.market)
         val muted = judgement?.muted.orEmpty()
-        val (world, readings) = WorldModel.read(input, closed, muted, CrossMarkets.read(input, r.context.others), ::left)
+        val voice = found(r.market)
+        val (world, readings) = WorldModel.read(input, closed, muted, CrossMarkets.read(input, r.context.others), voice, ::left)
         if (left()) return
         if (r.live) save(r, input, world)?.let(onSignal)
-        val tentative = running(input, r.market, world, muted)
+        val tentative = running(input, r.market, world, muted, voice)
         if (left()) return
         // The summary must respect the same cutoff as the plotted signals, including other timeframes.
         val history = if (r.series.isSynthetic) emptyList() else asOf(signals.all().filter { !it.synthetic && it.symbol == r.series.symbol }, r.asOfMs)
@@ -200,13 +204,13 @@ class ChartReader(
      * What the running bar would give. Its prices come every few seconds and each one needs all engines again, so this takes at
      * most one part of the time of the thread and leaves [rest] parts. Between two answers the last one of the same bar stays.
      */
-    private fun running(input: EngineInput, market: ReadMarket, world: WorldState, muted: Set<EngineId>): WorldState? {
+    private fun running(input: EngineInput, market: ReadMarket, world: WorldState, muted: Set<EngineId>, voice: FoundVoice?): WorldState? {
         if (input.forming == null) { guess = null; guessOf = null; return null }
         val of = Triple(market, world.closedMs, world.rules)
         val same = guessOf == of
         val start = System.nanoTime()
         if (same && start - guessAgainAt < 0) return guess
-        guess = WorldModel.tentative(input, open, muted)
+        guess = WorldModel.tentative(input, open, muted, voice)
         guessOf = of
         val end = System.nanoTime()
         guessAgainAt = end + (end - start) * rest()

@@ -49,6 +49,7 @@ object ExamWords {
     /** What the exam says about signals of [rules]. */
     fun standing(j: Judgement?, rules: String): Standing {
         val r = j?.report ?: return Standing(false, "not tested", "These rules were not tested on this market yet. Research can test them on its past.")
+        if (" with " in rules) return Standing(false, "not tested", "Found engines speak here as well. The exam knew only the built-in ones, so its signals say nothing about this one.")
         if (rules != WorldModel.VERSION) return Standing(false, "not tested", "Fewer engines speak now than in the exam, so its signals say nothing about this one.")
         val s = r.signals
         return if (s.helps) Standing(true, "held in the past", "${conclusion(s)} ${signals(s)}") else Standing(false, "unproven", "${conclusion(s)} ${signals(s)}")

@@ -42,20 +42,24 @@ object WorldModel {
     const val AGREE = 2
     private const val HEARD = 0.3
 
-    fun read(x: EngineInput, runtime: EngineRuntime, cross: List<CrossMarket> = emptyList(), cancelled: () -> Boolean = { false }): Pair<WorldState, Readings> = read(x, runtime, emptySet(), cross, cancelled)
+    fun read(x: EngineInput, runtime: EngineRuntime, cross: List<CrossMarket> = emptyList(), cancelled: () -> Boolean = { false }): Pair<WorldState, Readings> = read(x, runtime, emptySet(), cross, null, cancelled)
 
-    /** [muted] engines still calculate and show what they found, but they do not speak for a side. */
-    fun read(x: EngineInput, runtime: EngineRuntime, muted: Set<EngineId>, cross: List<CrossMarket>, cancelled: () -> Boolean): Pair<WorldState, Readings> {
+    /**
+     * [muted] engines still calculate and show what they found, but they do not speak for a side. [found] engines were proven
+     * on new prices and got their voice from the owner, so [muted] says nothing about them.
+     */
+    fun read(x: EngineInput, runtime: EngineRuntime, muted: Set<EngineId>, cross: List<CrossMarket>, found: FoundVoice? = null, cancelled: () -> Boolean): Pair<WorldState, Readings> {
         val planned = setOf(EngineId.ENTRY, EngineId.SIZING)
         val first = runtime.read(x.with(null), EngineId.entries.toSet() - planned, cancelled)
-        val graph = EvidenceGraph(if (muted.isEmpty()) first.evidence else first.evidence.filter { it.engine !in muted }, x.asOfMs)
+        val heard = found?.speak(x).orEmpty().filter { it.family == Family.FOUND }
+        val graph = EvidenceGraph((if (muted.isEmpty()) first.evidence else first.evidence.filter { it.engine !in muted }) + heard, x.asOfMs)
         val exits = first.of(ExitEngine)
         val filters = first.of(FilterEngine)
         val shift = first.of(ShiftEngine)
         val now = x.last?.let { x.closeMs(x.bars.lastIndex) } ?: x.asOfMs
         val voices = graph.voices.filter { v -> v.family != Family.STATISTICS || v.lean != 0.0 }
-        fun heard(side: Direction) = voices.filter { it.side == side && kotlin.math.abs(it.lean) >= HEARD }
-        val long = heard(Direction.LONG); val short = heard(Direction.SHORT)
+        fun voices(side: Direction) = voices.filter { it.side == side && kotlin.math.abs(it.lean) >= HEARD }
+        val long = voices(Direction.LONG); val short = voices(Direction.SHORT)
         val side = if (long.size >= AGREE && long.size > short.size) Direction.LONG else if (short.size >= AGREE && short.size > long.size) Direction.SHORT else Direction.NEUTRAL
         val trend = voices.firstOrNull { it.family == Family.TREND }?.side ?: Direction.NEUTRAL
 
@@ -96,22 +100,23 @@ object WorldModel {
         val state = WorldState(x.series.symbol, x.series.timeframe.label, x.series.feedId, x.series.isSynthetic, now, x.asOfMs, verdict, reasons, used,
             used?.let { "A close ${if (it.side == Direction.LONG) "below" else "above"} ${priceText(it.stop)}." } ?: "The next finished bar can change it.",
             voices, graph.conflicts.map { (a, b) -> "${a.family.label} points up, ${b.family.label.lowercase()} down." }, unknown,
-            Certainty.CONFIRMED, first.of(ProbabilityEngine)?.takeIf { !it.abstains }, cross, rules(muted), x.series.publicationLagMs)
+            Certainty.CONFIRMED, first.of(ProbabilityEngine)?.takeIf { !it.abstains }, cross, rules(muted, found?.names.orEmpty()), x.series.publicationLagMs)
         runtime.bus.send(OmegaEvent.World(x.asOfMs, state))
-        return state to Readings(x.asOfMs, results, first.nanos + planning?.nanos.orEmpty())
+        return state to Readings(x.asOfMs, results, first.nanos + planning?.nanos.orEmpty(), heard)
     }
 
-    /** The name of the rules when [muted] engines are silent. Signals of different rules are never counted as the same. */
-    fun rules(muted: Set<EngineId>): String = if (muted.isEmpty()) VERSION else "$VERSION without ${muted.map { it.number }.sorted().joinToString(",")}"
+    /** The name of the rules when [muted] engines are silent and [found] ones speak. Signals of different rules are never counted as the same. */
+    fun rules(muted: Set<EngineId>, found: List<String> = emptyList()): String = (if (muted.isEmpty()) VERSION else "$VERSION without ${muted.map { it.number }.sorted().joinToString(",")}") +
+        if (found.isEmpty()) "" else " with ${found.joinToString(",")}"
 
     /**
      * The reading if the running bar ended now. It can change with every trade, so it is tentative: it is never saved, never
      * counted and gives no alert. Null without a running bar.
      */
-    fun tentative(x: EngineInput, runtime: EngineRuntime, muted: Set<EngineId> = emptySet()): WorldState? {
+    fun tentative(x: EngineInput, runtime: EngineRuntime, muted: Set<EngineId> = emptySet(), found: FoundVoice? = null): WorldState? {
         val bar = x.forming ?: return null
         val until = bar.openTimeEpochMs + x.barMs + x.series.publicationLagMs
         val then = EngineInput.at(x.series.copy(candles = x.bars + bar, regimeByIndex = null), until, spreadPct = x.spreadPct, usualSpreadPct = x.usualSpreadPct, news = x.news)
-        return read(then, runtime, muted, emptyList()) { false }.first.copy(certainty = Certainty.TENTATIVE, asOfMs = x.asOfMs)
+        return read(then, runtime, muted, emptyList(), found) { false }.first.copy(certainty = Certainty.TENTATIVE, asOfMs = x.asOfMs)
     }
 }

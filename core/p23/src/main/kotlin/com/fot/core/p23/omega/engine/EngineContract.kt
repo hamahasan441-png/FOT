@@ -137,6 +137,8 @@ enum class Certainty(val label: String) { TENTATIVE("May still change"), CONFIRM
 enum class Family(val label: String) {
     TREND("Direction of the price"), LEVEL("Reaction at a price"), VALUE("Where volume was traded"), AGGRESSION("Who takes the price"), BOOK("Orders in the book"),
     POSITIONS("Positions of others"), STATISTICS("Tested chances"),
+    /** All engines that FOT found by itself. Ten that are alike are still one voice. */
+    FOUND("Found engines"),
 }
 
 data class Evidence(
@@ -161,6 +163,9 @@ data class Evidence(
     /** Evidence that it was made from. */
     val parents: List<String> = emptyList(),
 ) {
+    /** Who said it, for the owner. */
+    val speaker: String get() = if (family == Family.FOUND) "Found by FOT" else "${engine.number}, ${engine.label}"
+
     init { require(clarity in 0.0..1.0 && knownMs >= eventMs) { "Evidence $kind of $engine has impossible values." } }
 
     companion object {
