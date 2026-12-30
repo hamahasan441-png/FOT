@@ -30,6 +30,14 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneOffset
 
+/** Keep a generated date, symbol or quantity together inside right-to-left labels.
+ * The two Unicode isolates are a pair even when the value is interpolated. */
+internal fun levelLtr(value: String): String = buildString(value.length + 2) {
+    append('\u2066')
+    append(value)
+    append('\u2069')
+}
+
 @Stable
 internal class LevelDraft {
     var calendar by mutableStateOf(true)
@@ -140,12 +148,12 @@ internal fun LevelEditor(
             val d = s?.let { controller.datasetCatalog?.get(it.id) }
             when {
                 d == null -> say("Import XAUUSD spot M5 under Research data. No download has started.",
-                    "داتای ⁦XAUUSD spot M5⁩ لە بەشی داتا هاوردە بکە. هیچ داگرتنێک دەستی پێ نەکردووە.")
+                    "داتای ${levelLtr("XAUUSD spot M5")} لە بەشی داتا هاوردە بکە. هیچ داگرتنێک دەستی پێ نەکردووە.")
                 !LevelRequest.isGold(d.instrument) -> "Select XAUUSD spot for this preset."
                 probe.sourceProblem(d) != null -> probe.sourceProblem(d)
                 probe.prices == LevelPrices.QUOTES && controller.quoteArchive?.manifest(d.instrument.uppercase(), d.source) == null ->
                     say("No matching ticks. Import BI5 bid/ask quotes or choose bar replay and enter the spread.",
-                        "تیکی گونجاو نییە. داتای ⁦BI5 bid/ask⁩ هاوردە بکە یان باری نرخ و سپرێد هەڵبژێرە.")
+                        "تیکی گونجاو نییە. داتای ${levelLtr("BI5 bid/ask")} هاوردە بکە یان باری نرخ و سپرێد هەڵبژێرە.")
                 else -> null
             }
         }
@@ -153,7 +161,7 @@ internal fun LevelEditor(
     Text(say("Predict before touch · test confirmation after costs", "پێشبینی پێش بەرکەوتن · هەڵسەنگاندنی پشتڕاستکردنەوە دوای خەرجی"),
         style = tokens.type.label, color = tokens.colors.textPrimary)
     Text(say("Local price-only study. Closed M5, M15 and H1. No AI requests or trading. The written idea stays with this version. Only the listed rules are tested.",
-        "توێژینەوەی ناوخۆ تەنها بە نرخ. مۆمی داخراوی ⁦M5، M15، H1⁩. هیچ داواکارییەکی مۆدێل یان مامەڵەی ڕاستەقینە نییە. تەنها ڕێسا دیاریکراوەکان تاقی دەکرێنەوە."),
+        "توێژینەوەی ناوخۆ تەنها بە نرخ. مۆمی داخراوی ${levelLtr("M5، M15، H1")}. هیچ داواکارییەکی مۆدێل یان مامەڵەی ڕاستەقینە نییە. تەنها ڕێسا دیاریکراوەکان تاقی دەکرێنەوە."),
         style = tokens.type.caption, color = tokens.colors.textSecondary)
     if (s != null) Text("${s.id} · ${s.provenance}", style = tokens.type.caption, color = tokens.colors.textMuted)
     if (s?.synthetic == true) FotNotice(say("Synthetic engineering fixture only.", "داتای دەستکرد تەنها بۆ تاقیکردنەوەی بەرنامە."),
@@ -184,14 +192,14 @@ internal fun LevelEditor(
             val windows = schedule.folds.size
             val checks = schedule.folds.first().checks.size
             Text(say("$windows outer × $checks inner checks · Reserve ${schedule.reserve.dates}",
-                "$windows پەنجەرەی دەرەوە × $checks پشکنینی ناوەوە · پارێزراو ⁦${schedule.reserve.dates}⁩"),
+                "$windows پەنجەرەی دەرەوە × $checks پشکنینی ناوەوە · پارێزراو ${levelLtr(schedule.reserve.dates)}"),
                 style = tokens.type.caption, color = tokens.colors.textSecondary, modifier = Modifier.testTag("level_schedule"))
             val count = minOf(s?.bars ?: 0L, (schedule.development.until - schedule.development.from) / LevelRequest.BAR)
             val runs = schedule.folds.sumOf { it.checks.size + 1 }
             // One timestamp and OHLC doubles. This lower-level estimate excludes JVM objects, volume and the tick archive.
             val mib = (count * 40 + 1_048_575L) / 1_048_576L
             if (count > 0) Text(say("Up to $count development bars · $runs replay batches. Time and OHLC alone up to $mib MiB. Allow extra space for evidence and quotes.",
-                "تا $count مۆم بۆ گەشەپێدان و $runs کۆمەڵەی دووبارەبینینەوە. کات و نرخەکان بە تەنها تا ⁦$mib MiB⁩. تیک و بەڵگە شوێنی زیاتریان دەوێت."),
+                "تا $count مۆم بۆ گەشەپێدان و $runs کۆمەڵەی دووبارەبینینەوە. کات و نرخەکان بە تەنها تا ${levelLtr("$mib MiB")}. تیک و بەڵگە شوێنی زیاتریان دەوێت."),
                 style = tokens.type.caption, color = tokens.colors.textSecondary, modifier = Modifier.testTag("level_resources"))
         }
         QuantActionRow {
@@ -205,11 +213,11 @@ internal fun LevelEditor(
             editor.viewed = !editor.viewed
         }, testTag = "level_viewed")
     }
-    if (overlap != null) FotNotice(if (kurdish) "بەشی پارێزراو لەگەڵ پشکنینی ⁦Foxtrader⁩ تا ⁦2025-12-31⁩ هاوبەشە. زووترین دەستپێک ⁦2026-01-01⁩. " + overlap else overlap,
+    if (overlap != null) FotNotice(if (kurdish) "بەشی پارێزراو لەگەڵ پشکنینی ${levelLtr("Foxtrader")} تا ${levelLtr("2025-12-31")} هاوبەشە. زووترین دەستپێک ${levelLtr("2026-01-01")}. " + overlap else overlap,
         tone = tokens.colors.warning, testTag = "level_overlap")
     if (editor.exploratory) Text(say("The reserve stays closed. Results cannot confirm a rule.", "بەشی کۆتایی داخراو دەمێنێتەوە. ئەنجامەکان ڕێسا پشتڕاست ناکەنەوە."),
         style = tokens.type.body, color = tokens.colors.warning)
-    Text(say("Fixed risk · stop 1 ATR · target 1.5 R · 12 bars or 20:55 UTC", "مەترسی جێگیر · ⁦1 ATR⁩ · ئامانج ⁦1.5 R⁩ · ١٢ مۆم یان ⁦20:55 UTC⁩"),
+    Text(say("Fixed risk · stop 1 ATR · target 1.5 R · 12 bars or 20:55 UTC", "مەترسی جێگیر · ${levelLtr("1 ATR")} · ئامانج ${levelLtr("1.5 R")} · ١٢ مۆم یان ${levelLtr("20:55 UTC")}"),
         style = tokens.type.caption, color = tokens.colors.textSecondary)
     Inputs(say("Cash risk", "بڕی مەترسی بە پارە"), editor.cash, { editor.cash = it }, say("Tick size", "قەبارەی تیک"), editor.tick, { editor.tick = it }, "risk")
     if (editor.prices == LevelPrices.QUOTES)
@@ -221,7 +229,7 @@ internal fun LevelEditor(
     val error = when {
         feedIssue != null -> feedIssue
         request == null -> say("Complete the numeric cost and execution fields.", "خانە ژمارەییەکانی خەرجی و جێبەجێکردن پڕ بکەوە.")
-        range == null -> say("Choose complete UTC dates.", "بەروارەکان بە کاتی ⁦UTC⁩ دیاری بکە.")
+        range == null -> say("Choose complete UTC dates.", "بەروارەکان بە کاتی ${levelLtr("UTC")} دیاری بکە.")
         request.problem(budget, range) != null -> request.problem(budget, range)
         overlap != null && !request.exploratory -> "Wait for a complete new reserve or choose exploratory only."
         schedule != null && budget.searchTrials < 2 * (schedule.folds.size + if (request.exploratory) 0 else 1) -> "Increase the trial budget for these windows."

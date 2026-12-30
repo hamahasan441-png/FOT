@@ -89,7 +89,7 @@ internal fun LevelOutcomePanel(m: ResearchMission, choose: (LabSection) -> Unit)
 internal fun LevelWindows(m: ResearchMission, run: LevelRun, replay: ((String) -> Unit)? = null) {
     val t = FotTheme.tokens
     val schedule = run.plan.schedule
-    FotText(m.words("Rolling evaluation · UTC", "تاقیکردنەوەی خولەکی · ⁦UTC⁩"), style = t.type.label,
+    FotText(m.words("Rolling evaluation · UTC", "تاقیکردنەوەی خولەکی · ${levelLtr("UTC")}"), style = t.type.label,
         modifier = Modifier.testTag("lab_level_windows"))
     schedule.folds.forEachIndexed { index, window ->
         val choice = run.choices.getOrNull(index)

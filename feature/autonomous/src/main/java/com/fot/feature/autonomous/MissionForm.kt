@@ -245,7 +245,7 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, pro
         "This range has at most $capacity development bars. These settings require $required. Extend the range or shorten the windows." else null
 
     if (enabled) QuantActionRow {
-        FotFilterChip(if (kurdish) "ئاستی ⁦XAUUSD M5⁩" else "XAUUSD M5 · first approach", levels, {
+        FotFilterChip(if (kurdish) "ئاستی ${levelLtr("XAUUSD M5")}" else "XAUUSD M5 · first approach", levels, {
             useLevels = !levels
             consent = false
             problem = null

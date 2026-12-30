@@ -912,3 +912,11 @@ check acceleration before Gradle. Collect Macrobenchmark and BaselineProfile in
 separate jobs so one's failure cannot skip the other or erase its evidence. Both stay
 opt-in, emulator only, with unchanged test iterations and constraints. The Android app
 sources and local debug APK are unchanged by this workflow repair.
+
+## 2026-12-30 • Sorani form text and lint
+
+Lint on `9808e5f0` reported two BidiSpoofing errors. Both were literal direction
+isolates around interpolated dates and memory sizes in LevelMissionForm. Keep the
+display order with a single Kotlin helper which adds a paired, escaped isolate at
+runtime. Use the same function for preset tickers and units. MissionFormTest checks
+the exact strings including both code points. No lint baseline or suppression changed.
