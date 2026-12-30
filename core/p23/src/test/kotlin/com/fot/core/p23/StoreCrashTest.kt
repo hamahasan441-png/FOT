@@ -32,6 +32,46 @@ class StoreCrashTest {
         assertEquals(state(5), (store(file).load() as StoreLoadResult.Loaded).value)
     }
 
+    @Test fun twoDamagedCopiesRecoverTheThirdAndKeepBothDamagedFiles() {
+        val file = saved(4)
+        file.writeText("interrupted fourth")
+        File(file.path + ".bak1").writeText("interrupted third")
+        val recovered = store(file).load() as StoreLoadResult.Loaded
+        assertTrue(recovered.recoveredFromBackup)
+        assertEquals(state(2), recovered.value)
+        val quarantine = File(file.parentFile, "quarantine").listFiles()!!
+        assertEquals(setOf("interrupted fourth", "interrupted third"), quarantine.map { it.readText() }.toSet())
+        assertTrue(store(file).save(state(5)))
+        assertEquals(state(5), (store(file).load() as StoreLoadResult.Loaded).value)
+    }
+
+    @Test fun newerBackupBlocksOlderRecoveryAndFreshWriters() {
+        val file = saved(4)
+        assertTrue(file.delete())
+        val backup = File(file.path + ".bak1")
+        val text = backup.readText().replace("\"schemaVersion\":1", "\"schemaVersion\":9")
+        backup.writeText(text)
+        val reader = store(file)
+        assertTrue((reader.load() as StoreLoadResult.Corrupt).newerSchema)
+        assertTrue(reader.blockedByNewerSchema)
+        assertTrue(!store(file).save(state(5)))
+        assertEquals(text, backup.readText())
+        assertTrue(!file.exists())
+    }
+
+    @Test fun failedBackupReplacementKeepsThePrimaryAndCleansStagedFiles() {
+        val file = saved(1)
+        val backup = File(file.path + ".bak1")
+        assertTrue(backup.mkdir())
+        File(backup, "obstacle").writeText("other content")
+        val writer = store(file)
+        assertTrue(!writer.save(state(2)))
+        assertTrue(writer.lastSaveWarning != null)
+        assertEquals(state(1), (store(file).load() as StoreLoadResult.Loaded).value)
+        assertTrue(file.parentFile.listFiles()!!.none { ".tmp-" in it.name })
+        assertEquals("other content", File(backup, "obstacle").readText())
+    }
+
     @Test fun aFileCutAtAnyByteGivesTheStateBeforeTheLastSave() {
         val whole = saved(4).readBytes()
         for (length in whole.indices) check("cut after $length bytes", whole.copyOf(length))

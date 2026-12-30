@@ -19,6 +19,8 @@ import com.fot.core.p23.qx.mission.levels.LevelRequest.Companion.BAR
  * budgets, cancellation and event stream are shared with ordinary research. No provider is consulted. */
 internal class LevelResearch(
     private val store: MissionStore, private val catalog: FileDatasetCatalog, quotes: QuoteArchive?,
+    private val history: com.fot.core.p23.marketdata.news.EconomicCalendar?,
+    private val memory: com.fot.core.p23.agent.ResearchMemoryStore,
     private val current: () -> ResearchMission, private val save: (ResearchMission) -> Unit,
     private val seen: (DatasetManifest) -> Long?, private val limit: (String) -> Long?,
     private val now: () -> Long, private val guard: () -> Unit, private val remaining: () -> Long,
@@ -29,6 +31,11 @@ internal class LevelResearch(
     private val range = UtcRange(form.fromMs, form.toMs + 1)
     private val d by lazy { checkNotNull(catalog.get(form.datasetId)) { "The authorized dataset is unavailable." } }
     private val feed by lazy { LevelFeed(catalog, d, request, quotes, guard) }
+    private val calendar by lazy {
+        request.calendarDigest?.let { digest ->
+            checkNotNull(history?.snapshot(digest)) { "The authorized calendar is missing. Restore the selected edition." }
+        }
+    }
     private val data get() = checkNotNull(m.data)
     private val run get() = checkNotNull(m.levelRun)
     private val plan get() = run.plan
@@ -42,6 +49,7 @@ internal class LevelResearch(
             m.goal.fromMs == form.fromMs && m.goal.toMs == form.toMs && m.model.isEmpty() && !m.tournament) {
             "The authorized configuration changed. Review a new version."
         }
+        if (request.calendarDigest != null) check(calendar?.edition?.digest == request.calendarDigest)
         check(m.budget.problem() == null && request.problem(m.budget, range) == null)
         if (m.data != null) check(data.fingerprint == d.fingerprint && data.datasetId == d.datasetId &&
             data.costs == request.costs && data.instrument == d.instrument) { "Dataset identity changed." }
@@ -66,11 +74,11 @@ internal class LevelResearch(
             }
             MissionStep.KNOWLEDGE -> "Only prior exposure and the frozen hypotheses apply." to
                 listOfNotNull(if (LevelRequest.isGold(d.instrument)) LevelRequest.FOX_EVIDENCE else null,
-                    "No cross-mission winner, imported instructions or future news can enter selection.")
+                    "No cross-mission winner, imported instructions or future news can enter selection.") + LevelKnowledge.earlier(m, memory)
             MissionStep.STUDY -> "Four outcomes, frequency, regularised model and the existing binary comparator." to
                 listOf("The next 6 bars define touch. The 12-bar response starts at the touch. Unknown windows are censored.",
                     "No information from the observed outcome enters an approach.")
-            MissionStep.SEARCH -> "${plan.rules.size} permitted rules. Up to ${plan.trials} of ${m.budget.searchTrials} selection trials." to
+            MissionStep.SEARCH -> "${plan.rules.size} permitted rules. Up to ${plan.trials} rule and ${plan.maximumTrials - plan.trials} equation trials of ${m.budget.searchTrials}." to
                 (LevelRule.roster - plan.rules.toSet()).map { "${it.name} excluded by budget" }
             MissionStep.CANDIDATES -> {
                 for (rule in plan.rules) ResearchProbe.current()?.emit(ResearchEventKind.HYPOTHESIS_CREATED, rule.id, text = rule.hypothesis, source = source)
@@ -80,7 +88,7 @@ internal class LevelResearch(
             MissionStep.CRITIQUE -> {
                 val v = checkNotNull(run.validation)
                 (if (v.passed) "The frozen procedure passed the development screen." else "Screen did not pass. Reserve stays closed.") to
-                    (v.failures + v.excluded + v.rejected)
+                    (v.failures + v.excluded + v.rejected + LevelKnowledge.diagnose(run).map { "${it.issue} · ${it.impact} ${it.nextStudy}" })
             }
             MissionStep.REFINE -> "No outer result may change a rule. New ideas require a separate version." to
                 listOf("The next experiment must use a new protocol and fresh confirmation.")
@@ -90,7 +98,8 @@ internal class LevelResearch(
                 val evidence = LevelDrawings.make(records, d.instrument, m.createdAtMs)
                 save(m.copy(evidence = evidence))
                 "Saved ${records.size} outer ledgers and the reasons for exclusion." to
-                    listOf("${plan.hash} · Historical research only. No change to chart alerts, demo or trading policy.")
+                    listOf("${plan.hash} · Historical research only. No change to chart alerts, demo or trading policy.",
+                        LevelKnowledge.remember(m, memory, now))
             }
             MissionStep.REPORT -> error("The shared report step is required.")
         }
@@ -124,7 +133,7 @@ internal class LevelResearch(
         val firstUnseen = checkNotNull(seen(d)) { "Unverifiable earlier use. No research is allowed." }
         return listOfNotNull(
             LevelRequest.exposureNote(d.instrument, reserve),
-            if (firstUnseen > reserve.from && !d.isSynthetic) "Earlier research used this instrument through ${UtcRange.day(firstUnseen - 1)}." else null,
+            if (firstUnseen > reserve.from && !d.isSynthetic) "Earlier research or an imported chart used this instrument through ${UtcRange.day(firstUnseen - 1)}. A full new reserve must start later." else null,
             if (request.priorView) "Owner reports previous exposure." else null,
         ).joinToString(" ")
     }
@@ -169,7 +178,7 @@ internal class LevelResearch(
         if (run.dataDigest.isEmpty()) update(run.copy(dataDigest = raw.digest, quoteCount = raw.quotes,
             overlaps = sample.overlaps, invalidated = sample.invalidated))
         else check(raw.digest == run.dataDigest && raw.quotes == run.quoteCount) { "The development data changed. No scored fold was replaced." }
-        return LevelWalkForward(plan, feed, sample, placebo, guard)
+        return LevelWalkForward(plan, feed, sample, placebo, guard, calendar)
     }
 
     private fun validate(): Pair<String, List<String>> {
@@ -182,17 +191,22 @@ internal class LevelResearch(
                 }
                 val id = "levels-${i + 1}"
                 val probe = ResearchProbe.current()
+                val clocks = mapOf("window" to i + 1.0, "windows" to plan.schedule.folds.size.toDouble(),
+                    "trainFromMs" to window.fit.from.toDouble(), "trainToMs" to (window.fit.until - BAR).toDouble(),
+                    "checkFromMs" to window.checks.first().from.toDouble(), "checkToMs" to (window.checks.last().until - BAR).toDouble(),
+                    "testFromMs" to window.test.from.toDouble(), "testToMs" to (window.test.until - BAR).toDouble())
                 probe?.emit(ResearchEventKind.WALK_FORWARD_WINDOW_STARTED, id, window.fit.from, window.test.until - BAR,
-                    text = "${i + 1}/${plan.schedule.folds.size} · ${window.checks.size} inner checks", source = source)
+                    text = "${i + 1}/${plan.schedule.folds.size} · ${window.checks.size} inner checks", values = clocks, source = source)
                 val choice = run.choices.getOrNull(i) ?: engine.choose(i, window).also { update(run.copy(choices = run.choices + it)) }
                 probe?.emit(ResearchEventKind.WALK_FORWARD_WINDOW_FROZEN, id, window.test.from, window.test.until - BAR,
-                    text = choice.rule.title, source = source)
+                    text = choice.rule.title, values = clocks, source = source)
                 guard()
                 val record = engine.evaluate(choice)
                 val receipt = store.levelArchive.commit(record, remaining())
                 update(run.copy(receipts = run.receipts + receipt))
                 probe?.emit(ResearchEventKind.WALK_FORWARD_WINDOW_COMPLETED, id, window.test.from, window.test.until - BAR,
-                    text = choice.rule.title, values = mapOf("trades" to receipt.trades.toDouble(), "netR" to receipt.netR), source = source)
+                    text = "${choice.rule.title} · ${receipt.trades} trades", values = clocks +
+                        mapOf("tested" to 1.0, "trades" to receipt.trades.toDouble(), "netR" to receipt.netR), source = source)
             }
             val validation = LevelAnalysis.development(plan, store.levelRecords(m.id), data.holdoutProblem, guard)
             update(run.copy(validation = validation))

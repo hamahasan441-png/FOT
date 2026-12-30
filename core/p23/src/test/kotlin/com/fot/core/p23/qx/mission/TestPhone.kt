@@ -46,9 +46,10 @@ internal class TestPhone(val dir: File, private val stored: () -> Long = { 0L },
     var asked = ArrayList<String>()
     var answer: () -> QxDiscoveryResult = { QxDiscoveryResult.Blocked("no model") }
     val artifacts = ArtifactFactory(File(dir, "artifacts.json"), { AgentToolCatalog.all }) { now() }
+    val calendar = com.fot.core.p23.marketdata.news.EconomicCalendar(File(dir, "news-revisions.json"), now)
     val runner = MissionRunner(missions, catalog, bridge, plans, experiments, memory, trials, { KnowledgeSearchResult(emptyList(), 0, emptyMap()) },
         runPlan = { id, token -> plansRun++; bridge.run((plans.restore(id) as QxPlanResult.Ready).prepared, protocol, ProtocolRunOptions(cancellation = token)) },
-        propose = { _, _, goal -> asked += goal; answer() }, nowMs = now, artifacts = artifacts, searches = SearchStore(File(dir, "searches")), storedBytes = stored)
+        propose = { _, _, goal -> asked += goal; answer() }, nowMs = now, artifacts = artifacts, searches = SearchStore(File(dir, "searches")), storedBytes = stored, calendar = calendar)
 
     fun open() = TestPhone(dir, stored, now)
 

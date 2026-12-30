@@ -212,7 +212,7 @@ class AutonomousController(
 
     /** Shows running research on the chart while it runs, and keeps the steps of each run. */
     val research: LiveResearch = LiveResearch(if (persist) File(dir, "ai-visual.json") else null, if (persist) File(dir, "research-journal") else null)
-        .also { it.openMarket = ::showResearchMarket }
+        .also { it.openMarket = ::showResearchMarket; it.mayShow = ::researchDestination }
     private val labRuns = java.util.concurrent.atomic.AtomicInteger()
 
     val experimentStore: ImmutableExperimentStore = ImmutableExperimentStore(if (persist) File(dir, "experiments.json") else null, nowMs)
@@ -1226,16 +1226,23 @@ class AutonomousController(
         worker.execute { loadChartDataset(market.datasetId, open = true, untilMs = untilMs?.let { chartPartEnd(market.datasetId, it) }, most = ChartDatasets.MAX_RESEARCH_BARS) { terminal.updateActivePane(timeframeLabel = timeframe.label); shown() } }
     }
 
-    /** Shows the bars that [m] researches, so that the Lab never stands on another market. */
-    internal fun showMissionMarket(m: ResearchMission) {
-        val d = m.data ?: return
-        val end = if (d.developmentToMs > 0L) d.developmentToMs else d.lastMs
-        val step = d.timeframe.minutes * 60_000L
-        showResearchMarket(com.fot.core.autonomous.live.LiveMarket(d.instrument, d.timeframe.label, d.datasetId, false), end) {
-            // A mission that works moves the chart itself.
-            if (!missionRunning) terminal.bringIntoView(maxOf(d.fromMs, end - EVIDENCE_BARS * step), end)
-        }
+    /** A disposable historical view. Even legacy stores that read on initialization use a
+     * different directory. No live-feed subscription, layout or owner drawings are inherited. */
+    private var labView: Pair<String, TerminalController>? = null
+    val labTerminal: TerminalController get() {
+        val id = mission?.id.orEmpty()
+        return labView?.takeIf { it.first == id }?.second ?: TerminalController(File(dir, "lab-preview"), persist = false)
+            .also { labView = id to it }
     }
+    internal fun newPlaybackPane() = TerminalController(File(dir, "lab-playback"), persist = false)
+    private fun researchDestination(id: String, on: TerminalController?): Boolean {
+        val inLab = on != null && on === labView?.second
+        if (inLab) return id == mission?.id
+        return id != missionNow && id != mission?.id && missions.none { it.id == id }
+    }
+
+    /** Reads one verified window for playback. Holdout records have no playback route. */
+    internal fun labRecord(id: String, index: Int) = missionStore.levelRecord(id, index)
 
     /** Opens a dataset and brings the bars from [fromMs] to [toMs] into view. Reads the file on another thread. */
     internal fun showPlacesOnChart(datasetId: String, timeframe: String, fromMs: Long, toMs: Long) {
@@ -1295,8 +1302,12 @@ class AutonomousController(
 
     private fun readChartPart(datasetId: String, untilMs: Long?, most: Int = ChartDatasets.MAX_BARS): ProviderResult<ChartDataset> {
         val catalog = datasetCatalog ?: return ProviderResult.Failure("NO_CATALOG", "No dataset catalog is available.")
-        return runCatching { ChartDatasets.load(catalog, datasetId, untilMs, most, ::qxDevelopmentLimit) }
-            .getOrElse { ProviderResult.Failure("UNREADABLE", "The dataset cannot be read: ${it.message ?: it.javaClass.simpleName}") }
+        return runCatching {
+            val chart = ChartDatasets.load(catalog, datasetId, untilMs, most, ::qxDevelopmentLimit)
+            if (chart is ProviderResult.Success && persist && !missionStore.viewed(chart.value, checkNotNull(catalog.get(datasetId))))
+                ProviderResult.Failure("EXPOSURE_UNKNOWN", "The historical view could not be recorded. Check storage before opening these imported bars.")
+            else chart
+        }.getOrElse { ProviderResult.Failure("UNREADABLE", "The dataset cannot be read: ${it.message ?: it.javaClass.simpleName}") }
     }
 
     private fun loadChartDataset(datasetId: String, open: Boolean, untilMs: Long? = null, most: Int = ChartDatasets.MAX_BARS, shown: () -> Unit = {}) {
@@ -1391,7 +1402,7 @@ class AutonomousController(
                 val direct = missionModel
                 if (m.budget.aiCapUsd.isEmpty() || direct == null) proposeQxDraft(range, m.model, goal, m.goal.text)
                 else directIdea(range, m.model, goal, m.goal.text)?.let { direct(it, m.budget.aiCapUsd) } ?: com.fot.core.p23.qx.QxDiscoveryResult.Blocked("The dataset cannot be used.")
-            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts, searches = searchLists, storedBytes = storedResearch::bytes, quotes = quoteArchive)
+            }, learn = { levelModels?.learn(it) }, artifacts = p23Facade.artifacts, searches = searchLists, storedBytes = storedResearch::bytes, quotes = quoteArchive, calendar = news.list.history)
     }
     /** What research keeps on this phone. The SDK of the broker and market data have limits of their own. */
     internal val storedResearch = StoredBytes(dir, setOf("jforex"))
@@ -1444,11 +1455,27 @@ class AutonomousController(
         return begin(runner.create(text, budget, model, datasetId, notBeforeMs, requestId, original), ask)
     }
 
-    /** The same from the form with exact days. */
-    internal fun createMission(form: MissionForm, ask: MissionModel, notBeforeMs: Long? = null): String? {
-        val runner = missionRunner ?: return "Research needs storage, which this session does not have."
-        if (backups?.working != null) return "A backup is being saved or restored. Start the research when it is done."
-        return begin(runner.create(form, notBeforeMs = notBeforeMs), ask)
+    /** Capture the reviewed inputs at the click. Catalog checks, historical reservations and the
+     * durable write run on the controller worker. Only a saved result can join the existing queue.
+     * A repeated callback (including after rotation) has the same durable request ID. */
+    internal fun authorize(
+        ask: MissionModel,
+        create: (MissionRunner) -> MissionRunner.Created,
+        complete: (String?) -> Unit,
+    ) {
+        inBackground {
+            val result = try {
+                val runner = missionRunner
+                when {
+                    runner == null -> MissionRunner.Created.Refused("Research needs storage, which this session does not have.")
+                    backups?.working != null -> MissionRunner.Created.Refused("A backup is in progress. Try again when it finishes.")
+                    else -> create(runner)
+                }
+            } catch (e: Exception) {
+                MissionRunner.Created.Refused(e.message?.take(180) ?: "The mission could not be saved.")
+            }
+            publish { complete(begin(result, ask)) }
+        }
     }
 
     private fun begin(made: MissionRunner.Created, ask: MissionModel): String? = when (made) {

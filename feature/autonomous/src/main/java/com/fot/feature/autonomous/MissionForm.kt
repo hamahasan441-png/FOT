@@ -317,7 +317,8 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, pro
         Text("One run at or after this UTC time, when the queue is free. $background", style = FotTheme.tokens.type.caption, color = colors.textSecondary)
         if (startAt == null && startClock.isNotBlank()) FotNotice("Use YYYY-MM-DD and HH:mm in UTC.", tone = colors.warning)
     }
-    FotButton(if (later) "Schedule research" else if (controller.missionBusy) "Start after the running one" else if (draft.source == null) "Start the mission" else if (kurdish) "تاقیکردنەوە دەست پێ بکە" else "Start Backtest", onClick = {
+    var saving by remember { mutableStateOf(false) }
+    FotButton(if (saving) (if (kurdish) "خەریکە پاشەکەوت دەکرێت" else "Saving research…") else if (later) "Schedule research" else if (controller.missionBusy) "Start after the running one" else if (draft.source == null) "Start the mission" else if (kurdish) "تاقیکردنەوە دەست پێ بکە" else "Start Backtest", onClick = {
         // The ledger counts every reservation of this phone, so the limit of a mission starts at the present total.
         val spent = if (proposals > 0) qxBudgetLedger(context).total() else BigDecimal.ZERO
         val limit = usd.trim().toBigDecimalOrNull()
@@ -333,16 +334,24 @@ internal fun NewMission(controller: AutonomousController, ask: MissionModel, pro
                 val form = draft.form(budget, if (proposals > 0) model else "")?.copy(
                     idea = if (tournament) "" else draft.idea, tournament = tournament,
                     levels = if (levels) editor.request() else null, requestId = requestId, originalGoal = original)
-                when {
-                    levels && form?.levels == null -> "Choose a complete level study and a specific feed."
-                    form == null -> controller.createMission(draft.idea, budget, if (proposals > 0) model else "", "", ask, startAt,
-                        requestId = requestId, original = original)
-                    else -> controller.createMission(form, ask, startAt)
+                if (levels && form?.levels == null) "Choose a complete level study and a specific feed."
+                else {
+                    val text = draft.idea
+                    val provider = if (proposals > 0) model else ""
+                    saving = true
+                    controller.authorize(ask, { runner ->
+                        if (form == null) runner.create(text, budget, provider, "", startAt, requestId, original)
+                        else runner.create(form, notBeforeMs = startAt)
+                    }) { error ->
+                        saving = false
+                        problem = error
+                        if (error == null) onStarted()
+                    }
+                    null
                 }
             }
         }
-        if (problem == null) onStarted()
-    }, modifier = Modifier.fillMaxWidth(), enabled = draft.ready && levelProblem == null && (!levels || draft.source != null) && windowProblem == null && (!later || startAt != null), testTag = "mission_start")
+    }, modifier = Modifier.fillMaxWidth(), enabled = !saving && draft.ready && levelProblem == null && (!levels || draft.source != null) && windowProblem == null && (!later || startAt != null), testTag = "mission_start")
     problem?.let { FotNotice(it, tone = colors.warning, testTag = "mission_problem") }
 }
 

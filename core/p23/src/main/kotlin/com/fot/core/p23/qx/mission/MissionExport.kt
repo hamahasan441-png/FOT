@@ -38,9 +38,8 @@ sealed interface ExportResult {
 
 /**
  * Everything that a mission has, as one ZIP with CSV, JSON and Markdown: its report, claims, tries, rules, trades, capital,
- * costs, data description and checksums. The trades are not stored, because a frozen plan always gives the same ones. They
- * are computed here again and compared with the stored test, so the file shows whether the research can be repeated.
- * It holds no prices of the market except those of the trades, because a source can forbid passing its prices on.
+ * costs, data description and checksums. Ordinary rule trades are recomputed and compared with
+ * the stored test. Level studies use verified outer records. No tick history or final ledger is exported.
  */
 class MissionExport(
     private val missions: MissionStore,
@@ -92,12 +91,14 @@ class MissionExport(
             }
             m.levelRun?.let { study ->
                 say("Verifying committed outer windows")
-                val records = try { missions.levelRecords(id) } catch (_: IllegalStateException) {
-                    return ExportResult.Stopped("Incomplete or damaged level evidence. No manifest was issued.")
-                }
-                if (records.size != study.receipts.size) return ExportResult.Stopped("Missing outer windows.")
-                for (record in records) {
+                val days = linkedSetOf<Long>()
+                // Stream one verified window at a time, pinned to the snapshot in mission.json.
+                for (receipt in study.receipts) {
                     if (interrupted()) return ExportResult.Stopped("Stopped. The file is not complete.")
+                    val record = try { missions.levelArchive.read(id, receipt) } catch (_: IllegalStateException) {
+                        return ExportResult.Stopped("Incomplete or damaged level evidence. No manifest was issued.")
+                    }
+                    days.addAll(record.days)
                     val folder = "levels/window-${record.choice.index + 1}"
                     entry("$folder/record.json") { out ->
                         out.append(Json.encodeToString(com.fot.core.p23.qx.mission.levels.LevelRecord.serializer(), record))
@@ -116,7 +117,6 @@ class MissionExport(
                 study.validation?.let { v ->
                     entry("levels/equity.csv") { o ->
                         o.row("utc_day", "net_r", "equity_r", "drawdown_r")
-                        val days = records.flatMap { it.days }.distinct()
                         val metrics = v.selected.metrics
                         days.forEachIndexed { index, day ->
                             val equity = metrics.equity[index]
@@ -220,6 +220,8 @@ class MissionExport(
             - `rule-N/trades.csv`, `equity.csv`, `windows.csv`, `rule.csv`: the test windows of rule N, computed again for this file
             - `rule-N/numbers.csv`: these windows together, with how each number was measured
             - `rule-N/experiment.json`: the stored test with its hash
+            - Level study records contain frozen outer selections, predictions, trades and exclusion counts.
+            - Level equity uses daily realized R and includes eligible days without trades. Sealed ledgers are excluded.
             - `manifest.json`: the SHA-256 of every file and whether the test gave the same trades again
 
             Times are in UTC. Each window starts again with the same capital. `r` is the result of a trade in units of its first risk.

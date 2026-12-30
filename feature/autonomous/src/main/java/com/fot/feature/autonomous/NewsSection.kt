@@ -27,6 +27,8 @@ import com.fot.core.designsystem.components.FotPanelSection
 import com.fot.core.designsystem.components.FotPanelStyle
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.p23.marketdata.news.CalendarEdition
+import com.fot.core.p23.marketdata.news.EconomicCalendar
 import com.fot.core.p23.marketdata.news.NewsEvent
 import com.fot.core.p23.marketdata.news.NewsList
 import java.io.File
@@ -42,6 +44,27 @@ class NewsController internal constructor(file: File?, nowMs: () -> Long, privat
         private set
     var message: String? by mutableStateOf(null)
         private set
+
+    var edition: CalendarEdition? by mutableStateOf(null)
+        private set
+
+    init {
+        if (file != null && File(file.parentFile, EconomicCalendar.FILE_NAME).exists()) {
+            work.execute {
+                val current = runCatching { list.history.snapshot()?.edition }
+                publish {
+                    edition = current.getOrNull()
+                    if (current.isFailure) message = "Calendar unavailable. The original history needs review."
+                }
+            }
+        }
+    }
+
+    fun readCalendar(open: () -> InputStream?) = act {
+        val imported = list.history.importCsv(checkNotNull(open()) { "Calendar file unavailable." })
+        publish { edition = imported.edition }
+        "${imported.added} schedule revisions added. Only information known at decision time is eligible."
+    }
 
     fun add(time: String, currency: String, title: String, done: () -> Unit) = act {
         val got = list.add(time, currency, title)
@@ -73,11 +96,23 @@ internal fun NewsSection(controller: AutonomousController) {
     var title by rememberSaveable { mutableStateOf("") }
     var asks by remember { mutableStateOf(false) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> if (uri != null) news.read { context.contentResolver.openInputStream(uri) } }
+    val history = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) news.readCalendar { context.contentResolver.openInputStream(uri) }
+    }
     FotPanelSection(
         style = FotPanelStyle.CARD, title = "Scheduled news",
         subtitle = "FOT has no licensed calendar of news and makes none up. Write down the announcements that matter to you, or read them from a file. From 30 minutes before one until 15 minutes after it, the reading of the chart says No trade.",
     ) {
         Column(Modifier.fillMaxWidth().testTag("news"), verticalArrangement = Arrangement.spacedBy(t.space.space3)) {
+            FotNotice("Historical calendar v1 · CPI, EMPLOYMENT, FOMC. Dates need UTC offsets. Use the event's local offset and IANA timezone. " +
+                "Only known schedule revisions annotate price-level studies. Missing rows mean unknown coverage.\n${EconomicCalendar.HEADER}", tone = t.colors.info)
+            news.edition?.let { e ->
+                FotKeyValueRow("Versions saved", "${e.rows} rows · ${e.bytes} bytes last file")
+                FotKeyValueRow("Calendar SHA-256", e.digest)
+                FotKeyValueRow("Last file SHA-256", e.fileHash)
+            }
+            FotButton("Import historical calendar", onClick = { history.launch(arrayOf("text/*", "application/csv", "application/octet-stream")) },
+                variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "news_history_read")
             FotTextField(time, { time = it }, label = "Time in UTC, like 2026-12-31 13:30", testTag = "news_time")
             FotTextField(currency, { currency = it }, label = "Currency, like USD. Empty for every market", testTag = "news_currency")
             FotTextField(title, { title = it }, label = "Name", testTag = "news_title")

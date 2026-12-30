@@ -29,6 +29,8 @@ data class NewsBook(
  * outside of the time that the list covers the answer is "unknown", never "no news".
  */
 class NewsList(file: File?, private val nowMs: () -> Long) {
+    /** Historical notices are never inferred from the owner's undated manual reminders. */
+    val history = EconomicCalendar(file?.let { File(it.parentFile, EconomicCalendar.FILE_NAME) }, nowMs)
     private val store = file?.let { P23JsonStore(it, NewsBook.serializer()) }
     @Volatile private var book: NewsBook = (store?.load() as? StoreLoadResult.Loaded)?.value ?: NewsBook()
     val events: List<NewsEvent> get() = book.events

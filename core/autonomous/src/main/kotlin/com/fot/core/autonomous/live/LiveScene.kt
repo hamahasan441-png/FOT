@@ -8,10 +8,18 @@ data class LiveTrade(val id: String, val long: Boolean, val entryMs: Long, val e
 enum class WindowPhase(val label: String) { TRAINING("Training"), CHECK("Frozen"), TESTED("Tested"), NOT_TESTED("Not tested") }
 
 data class LiveWindow(val number: Int, val count: Int, val trainFromMs: Long, val trainToMs: Long, val testFromMs: Long, val testToMs: Long,
-                      val phase: WindowPhase, /** The version that is frozen for the test bars. */ val version: String = "", val text: String = "", val returnPct: Double? = null)
+                      val phase: WindowPhase, /** The version that is frozen for the test bars. */ val version: String = "", val text: String = "", val returnPct: Double? = null,
+                      val netR: Double? = null) {
+    val result get() = netR ?: returnPct
+    val unit get() = if (netR != null) "R" else "%"
+}
 
 data class LiveTest(val id: String, val name: String, val fromMs: Long, val toMs: Long, val bars: Int, val startEquity: Double, val bar: Int = 0, val atMs: Long = fromMs,
-                    val equity: List<Double> = listOf(startEquity), val drawdownPct: Double = 0.0, val done: Boolean = false) {
+                    val equity: List<Double> = listOf(startEquity), val drawdownPct: Double = 0.0, val done: Boolean = false,
+                    val risk: List<Double> = emptyList(), val drawdownR: Double? = null) {
+    val curve get() = risk.ifEmpty { equity }
+    val start get() = if (risk.isNotEmpty()) 0.0 else startEquity
+    val inRisk get() = risk.isNotEmpty()
     val returnPct: Double get() = (equity.last() / startEquity - 1) * 100
 }
 
@@ -64,22 +72,24 @@ data class LiveScene(
             }
             WALK_FORWARD_WINDOW_FROZEN -> at.copy(window = window(e, WindowPhase.CHECK).copy(version = e.text))
             WALK_FORWARD_WINDOW_COMPLETED -> {
-                val w = window(e, if (e.values["tested"] == 1.0) WindowPhase.TESTED else WindowPhase.NOT_TESTED).copy(version = window?.version.orEmpty(), text = e.text, returnPct = e.values["returnPct"])
+                val w = window(e, if (e.values["tested"] == 1.0) WindowPhase.TESTED else WindowPhase.NOT_TESTED).copy(version = window?.version.orEmpty(), text = e.text, returnPct = e.values["returnPct"], netR = e.values["netR"])
                 at.copy(window = null, windows = (windows + w).takeLast(MAX_WINDOWS))
             }
             BACKTEST_STARTED -> (if (window == null) at.withoutTrades().copy(windows = emptyList()) else at)
-                .copy(test = LiveTest(e.subject, e.text, e.fromMs ?: 0, e.toMs ?: 0, e.values["bars"]?.toInt() ?: 0, e.values["equity"] ?: 1.0))
+                .copy(test = LiveTest(e.subject, e.text, e.fromMs ?: 0, e.toMs ?: 0, e.values["bars"]?.toInt() ?: 0, e.values["equity"] ?: 1.0,
+                    risk = listOfNotNull(e.values["netR"]), drawdownR = e.values["drawdownR"]))
             BARS_TESTED -> if (test?.id != e.subject) at else at.copy(test = test.copy(bar = e.values["bar"]?.toInt() ?: test.bar, atMs = e.fromMs ?: test.atMs,
-                equity = thin(test.equity + (e.values["equity"] ?: test.equity.last())), drawdownPct = e.values["drawdownPct"] ?: test.drawdownPct))
+                equity = e.values["equity"]?.let { thin(test.equity + it) } ?: test.equity,
+                drawdownPct = e.values["drawdownPct"] ?: test.drawdownPct).point(e))
             TRADE_OPENED -> at.copy(trades = (trades + LiveTrade(e.subject, e.values["side"] != -1.0, e.fromMs ?: 0, e.price ?: 0.0, e.values["stop"], e.values["target"])).takeLast(MAX_TRADES))
             TRADE_CLOSED -> {
                 val r = e.values["r"] ?: 0.0
                 val open = trades.lastOrNull { it.id == e.subject }
                 val done = LiveTrade(e.subject, e.values["side"] != -1.0, e.fromMs ?: 0, e.price ?: 0.0, open?.stop, open?.target, e.toMs, e.toPrice, r, e.text)
-                at.copy(trades = (trades.filterNot { it.id == e.subject } + done).takeLast(MAX_TRADES), closed = closed + 1, wins = wins + if (r > 0) 1 else 0, totalR = totalR + r)
+                at.copy(test = test?.point(e), trades = (trades.filterNot { it.id == e.subject } + done).takeLast(MAX_TRADES), closed = closed + 1, wins = wins + if (r > 0) 1 else 0, totalR = totalR + r)
             }
             BACKTEST_COMPLETED -> at.copy(// A trade that was still open closes with the last bar, so the end of the curve is known only now.
-                test = test?.takeIf { it.id == e.subject }?.let { it.copy(done = true, equity = it.equity.dropLast(1) + (e.values["equity"] ?: it.equity.last())) } ?: test, tests = e.values["tests"]?.toLong() ?: tests)
+                test = test?.takeIf { it.id == e.subject }?.let { it.copy(done = true, equity = it.equity.dropLast(1) + (e.values["equity"] ?: it.equity.last())).point(e) } ?: test, tests = e.values["tests"]?.toLong() ?: tests)
             STRATEGY_TRIED -> {
                 val round = e.values["round"]?.toInt() ?: 1
                 val before = search?.takeIf { it.round == round }
@@ -93,6 +103,12 @@ data class LiveScene(
             else -> at
         }
         return if (e.kind.flow || e.text.isEmpty()) next else next.noted(e)
+    }
+
+    private fun LiveTest.point(e: ResearchEvent): LiveTest {
+        val value = e.values["netR"] ?: return this
+        if (!inRisk || e.subject != id && !e.subject.startsWith("$id/")) return this
+        return copy(risk = thin(risk + value), drawdownR = maxOf(drawdownR ?: 0.0, e.values["drawdownR"] ?: 0.0))
     }
 
     private fun noted(e: ResearchEvent) = copy(notes = (notes + LiveNote(e.seq, e.atMs, e.role, e.kind, e.text)).takeLast(MAX_NOTES))

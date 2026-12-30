@@ -59,3 +59,14 @@ tasks.register<JavaExec>("realDataCheck") {
     mainClass.set("com.fot.core.p23.benchmark.RealDataCheckKt")
     maxHeapSize = "3g"
 }
+
+// A fully local stress run on generated OHLC. No credentials, prices or downloads.
+tasks.register<JavaExec>("levelFixture") {
+    group = "verification"
+    description = "Run eight UTC folds on 60 generated months and verify the sealed synthetic export."
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.fot.core.p23.benchmark.LevelFixture")
+    maxHeapSize = "768m"
+    args(layout.buildDirectory.dir("reports/levelFixture").get().asFile.absolutePath)
+}

@@ -95,12 +95,13 @@ fun ActivityStep.sigil(): FotSigil = if (state == StepState.FAILED) FotSigil.STO
 internal fun LiveScene.testLine(): String? {
     val t = test ?: return null
     fun signed(v: Double, unit: String) = String.format(Locale.ROOT, "%+.1f %s", v, unit)
-    return listOf(if (t.done) "${t.bars} bars" else "Bar ${t.bar} of ${t.bars}", if (closed == 1) "1 trade" else "$closed trades", signed(totalR, "R"), "deepest fall ${String.format(Locale.ROOT, "%.1f", t.drawdownPct)} %").joinToString(" · ")
+    return listOf(if (t.done) "${t.bars} bars" else "Bar ${t.bar} of ${t.bars}", if (closed == 1) "1 trade" else "$closed trades", signed(totalR, "R"), if (t.inRisk) "fold fall ${String.format(Locale.ROOT, "%.2f", t.drawdownR)} R"
+        else "deepest fall ${String.format(Locale.ROOT, "%.1f", t.drawdownPct)} %").joinToString(" · ")
 }
 
 /** Where a walk-forward is now. */
 internal fun LiveScene.windowLine(): String? = window?.let { w -> "Window ${w.number} of ${w.count}: ${if (w.phase == WindowPhase.TRAINING) "training, the test bars are not seen" else "${w.version} is frozen and tested"}" }
-    ?: windows.takeIf { it.isNotEmpty() }?.let { w -> "${w.size} windows done, ${w.count { it.returnPct?.let { r -> r > 0 } == true }} with a gain" }
+    ?: windows.takeIf { it.isNotEmpty() }?.let { w -> "${w.size} windows done, ${w.count { it.result?.let { r -> r > 0 } == true }} with a gain" }
 
 /**
  * One line above the time axis: what Master AI does now, in words, and the numbers of the test that runs. A tap opens
@@ -144,7 +145,7 @@ internal fun AiCapsule(stage: StageView?, scene: LiveScene?, onOpen: (() -> Unit
             FotText(text, color = tint, style = t.type.label, maxLines = 1, modifier = Modifier.testTag("chart_ai_step"))
             small.forEachIndexed { i, line -> FotText(line, color = t.colors.textSecondary, style = t.type.caption, maxLines = 1, modifier = Modifier.testTag("chart_ai_line_$i")) }
         }
-        scene?.test?.takeIf { it.equity.size > 1 }?.let { EquitySpark(it, Modifier.width(t.fx.size.toolTile).height(t.fx.size.sparkline)) }
+        scene?.test?.takeIf { it.curve.size > 1 }?.let { EquitySpark(it, Modifier.width(t.fx.size.toolTile).height(t.fx.size.sparkline)) }
         end()
     }
 }
@@ -154,15 +155,15 @@ internal fun AiCapsule(stage: StageView?, scene: LiveScene?, onOpen: (() -> Unit
 private fun EquitySpark(test: LiveTest, modifier: Modifier) {
     val t = FotTheme.tokens
     Spacer(modifier.drawBehind {
-        val low = test.equity.min()
-        val span = (test.equity.max() - low).takeIf { it > 0.0 } ?: 1.0
+        val low = test.curve.min()
+        val span = (test.curve.max() - low).takeIf { it > 0.0 } ?: 1.0
         fun y(v: Double) = size.height * (0.92f - 0.84f * ((v - low) / span).toFloat())
         // The curve fills the width with the bars that ran, so its length shows the progress.
         val wide = size.width * if (test.done || test.bars == 0) 1f else (test.bar / test.bars.toFloat()).coerceIn(0f, 1f)
-        drawLine(t.colors.borderControl, Offset(0f, y(test.startEquity)), Offset(size.width, y(test.startEquity)), 1f)
+        drawLine(t.colors.borderControl, Offset(0f, y(test.start)), Offset(size.width, y(test.start)), 1f)
         val path = Path()
-        test.equity.forEachIndexed { i, v -> val x = wide * i / (test.equity.size - 1); if (i == 0) path.moveTo(x, y(v)) else path.lineTo(x, y(v)) }
-        drawPath(path, if (test.returnPct >= 0) t.colors.positive else t.colors.negative, style = Stroke(t.fx.size.beam.toPx()))
+        test.curve.forEachIndexed { i, v -> val x = wide * i / (test.curve.size - 1); if (i == 0) path.moveTo(x, y(v)) else path.lineTo(x, y(v)) }
+        drawPath(path, if (test.curve.last() >= test.start) t.colors.positive else t.colors.negative, style = Stroke(t.fx.size.beam.toPx()))
     })
 }
 

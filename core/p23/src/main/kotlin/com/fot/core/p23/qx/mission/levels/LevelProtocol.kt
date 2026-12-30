@@ -112,8 +112,11 @@ data class LevelRequest(
     val exploratory: Boolean = false,
     val priorView: Boolean = false,
     val seed: Long = 6_302L,
+    /** Optional descriptive annotation only. The owner chooses this edition before authorization. */
+    val calendarDigest: String? = null,
 ) {
     fun problem(budget: MissionBudget, range: UtcRange): String? = when {
+        calendarDigest != null && !calendarDigest.matches(Regex("[a-f0-9]{64}")) -> "Select a verified calendar edition."
         budget.aiProposals != 0 -> "This frozen comparison uses local calculations only. Choose zero AI proposals."
         range.from % BAR != 0L || range.until % BAR != 0L -> "Use complete M5 intervals."
         budget.searchTrials == 0 -> "Set a strategy search budget for the inner comparisons."
@@ -200,18 +203,26 @@ data class LevelPlan(
 ) {
     private fun digest() = Hashing.sha256(JSON.encodeToString(serializer(), copy(hash = "")))
     fun freeze() = copy(hash = digest())
+    /** The optional equation probe cannot borrow a trial from rule selection or from the final fit. */
     val trials get() = rules.size * (schedule.folds.size + if (request.exploratory) 0 else 1)
+    val equationBudget get() = ((budget.searchTrials - trials).coerceAtLeast(0) / schedule.folds.size)
+        .coerceAtMost(com.fot.core.p23.quant.factor.SparseEquation.MAX_TRIALS)
+    val maximumTrials get() = trials + equationBudget * schedule.folds.size
     val intact get() = version == VERSION && policy == POLICY && hash == digest()
 
     companion object {
         const val VERSION = "fot-level-approach-1"
         const val POLICY = "Closed M5 / M15 / H1 UTC, price only. ATR14, approach 0.50, zone 0.10, touch 6, outcome 12, bounce 0.75, break 2. " +
-            "Fit on past only. Freeze inner mean daily net R winner, ties by rule order. Purge full 32 bars, embargo 32. " +
+            "Fit on past only. Freeze inner mean daily net R winner, ties by rule order. Purge and embargo 38 observed M5 bars, including the retest and delayed execution horizons. " +
             "One position, 1 ATR stop / 1.5 R target, close after 12 bars or by session end. " +
             "No trade and trend controls. Paired 5-day blocks, 95% lower bound > 0, at least 5/8 positive folds, " +
             "positive at 1.5× costs, 30 active days and 30 complete blocks. No outer tuning. No automatic promotion. " +
             "Prior UTC day, completed 00–08 UTC range and H1 pivot with two later closes. Age limit 72h. " +
             "One approach per level and day, nearest simultaneous level wins. Exit by 20:55 UTC plus latency. " +
+            "Spread and slippage grid 1, 1.25, 1.5, 1.75, 2, 2.5, 3. Extra 1s on quotes or M5 bar on bars. " +
+            "Controls: prior UTC day, displaced 1 ATR, same-time seeded sham direction. " +
+            "Secondary fot-ohlc-sparse-1. Last inner window checks P(BOUNCE), training only, 3 terms, 24 bars, " +
+            "unitless OHLC, shrink 0.005, 0.00015 Brier penalty per node. No signal or winner feedback. " +
             "Stationary bootstrap 4000 draws, Bonferroni for secondary comparisons. Final once on a positive inner rule, " +
             "positive 95% lower bound with at least 30 nonzero days, positive at 1.5× and no incomplete replay."
         private val JSON = Json { encodeDefaults = true }

@@ -344,6 +344,15 @@ class MissionStore(private val directory: File) {
     private val idPattern = Regex("^[a-f0-9-]{36}$")
     private fun store(id: String) = P23JsonStore(File(directory, "$id.json"), ResearchMission.serializer(), maxSupportedSchemaVersion = 2)
     internal val levelArchive = LevelArchive(directory)
+    internal val exposure = MissionExposure(directory)
+
+    /** Only the ordinary imported chart records a view. Lab windows already have a frozen scope. */
+    fun viewed(chart: com.fot.core.p23.marketdata.catalog.ChartDataset,
+               source: com.fot.core.p23.marketdata.catalog.DatasetManifest): Boolean = runCatching {
+        require(chart.datasetId == source.datasetId && chart.instrument.symbol == source.instrument &&
+            chart.series.isSynthetic == source.isSynthetic && chart.series.timeframe == source.resolution.timeframe)
+        exposure.viewed(chart, source.fingerprint, source.other?.instrument.orEmpty())
+    }.isSuccess
 
     /** JVM and operating system locks cover two controllers, a worker and two simultaneous callbacks.
      * The OS releases the lease at process death. Reading progress and signalling a pause never wait for it. */
@@ -364,23 +373,57 @@ class MissionStore(private val directory: File) {
         return run.receipts.map { levelArchive.read(id, it) }
     }
 
-    @Synchronized fun ids(): List<String> = directory.listFiles().orEmpty().filter { it.isFile }.map { it.name.substringBefore(".json") }
+    /** Reads one development ledger, including the immutable selection and its digest. */
+    fun levelRecord(id: String, index: Int): LevelRecord {
+        val run = checkNotNull(load(id)?.levelRun) { "The saved study is missing or damaged." }
+        run.checkState()
+        return levelArchive.read(id, requireNotNull(run.receipts.getOrNull(index)) { "No recorded outer test at this index." })
+    }
+
+    @Synchronized fun ids(): List<String> = directory.listFiles().orEmpty().filter { it.isFile && ".tmp-" !in it.name }.map { it.name.substringBefore(".json") }
         .filter { idPattern.matches(it) }.distinct().sorted()
 
     /** Null when the file is missing, damaged or only an older copy. */
     @Synchronized fun load(id: String): ResearchMission? {
         if (!idPattern.matches(id) || !store(id).file.isFile) return null
         val loaded = store(id).load() as? StoreLoadResult.Loaded ?: return null
-        return loaded.value.takeIf { !loaded.recoveredFromBackup && it.id == id &&
-            it.mandate?.intact != false && (it.levelRun == null || it.levelRun.plan.missionId == id &&
-                it.levelRequest == it.levelRun.plan.request && it.levelRun.plan.intact) }
+        val m = loaded.value
+        if (loaded.recoveredFromBackup || m.id != id || m.mandate?.intact == false) return null
+        val run = m.levelRun
+        if (run != null && (run.plan.missionId != id || m.levelRequest != run.plan.request ||
+                runCatching { run.checkState() }.isFailure)) return null
+        return m
     }
 
     @Synchronized fun save(mission: ResearchMission) {
+        check(idPattern.matches(mission.id) && mission.mandate?.intact != false)
         val s = store(mission.id)
         val version = if (mission.mandate != null || mission.levelRun != null) 2 else 1
-        check(idPattern.matches(mission.id) && s.saveAs(mission, version)) { s.lastSaveWarning ?: "The mission could not be saved." }
+        synchronized(writes[mission.id.hashCode() and 31]) {
+            val previous = if (s.file.exists()) checkNotNull(load(mission.id)) { "Damaged checkpoint. No earlier file was replaced." }
+            else {
+                check(!File(s.file.path + ".bak1").exists() && !File(s.file.path + ".bak2").exists() &&
+                    File(directory, "quarantine").listFiles()?.none { it.name.startsWith(s.file.name) } != false) {
+                    "Original checkpoint missing. No replacement was created."
+                }
+                null
+            }
+            check(previous?.mandate == null || previous.mandate == mission.mandate) { "A saved mandate cannot be replaced." }
+            previous?.levelRun?.let { prior ->
+                val now = checkNotNull(mission.levelRun)
+                check(prior.plan == now.plan && prior.choices == now.choices.take(prior.choices.size) &&
+                    prior.receipts == now.receipts.take(prior.receipts.size) &&
+                    (prior.validation == null || prior.validation == now.validation) &&
+                    (prior.finalChoice == null || prior.finalChoice == now.finalChoice) &&
+                    (prior.final == null || prior.final == now.final)) { "The saved study cannot be rolled back." }
+            }
+            exposure.protect(mission, previous) {
+                check(s.saveAs(mission, version)) { s.lastSaveWarning ?: "The mission could not be saved." }
+            }
+        }
     }
+
+    private companion object { val writes = Array(32) { Any() } }
 
     // The disk copy is authoritative on restart. The map only bridges an in-flight
     // worker's older snapshot until its next checkpoint, without rereading a file on every trial.
@@ -412,7 +455,7 @@ class MissionStore(private val directory: File) {
         if (!directory.exists()) return emptyList()
         if (!directory.isDirectory || directory.listFiles() == null) return null
         val quarantine = File(directory, "quarantine")
-        if (quarantine.exists() && quarantine.listFiles()?.isEmpty() != true) return null
+        if (quarantine.exists() && quarantine.listFiles()?.isEmpty() != true || exposure.records() == null) return null
         return ids().map { load(it) ?: return null }.sortedWith(compareByDescending<ResearchMission> { it.createdAtMs }.thenBy { it.id })
     }
 

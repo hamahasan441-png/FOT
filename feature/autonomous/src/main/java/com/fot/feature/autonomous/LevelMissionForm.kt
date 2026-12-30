@@ -33,6 +33,7 @@ import java.time.ZoneOffset
 @Stable
 internal class LevelDraft {
     var calendar by mutableStateOf(true)
+    var calendarDigest by mutableStateOf("")
     var exploratory by mutableStateOf(false)
     var viewed by mutableStateOf(false)
     var prices by mutableStateOf(LevelPrices.QUOTES)
@@ -57,18 +58,18 @@ internal class LevelDraft {
             ExecutionCosts(spreadTicks = if (prices == LevelPrices.QUOTES) 0.0 else spread.toDouble(), tickSize = tick.toDouble(),
                 slippagePct = slip.toDouble(), commissionPerUnit = commission.toDouble(), swapPerBar = financing.toDouble(),
                 commissionPerTrade = fixed.toDouble(), commissionPct = percent.toDouble()),
-            exploratory = exploratory, priorView = viewed)
+            exploratory = exploratory, priorView = viewed, calendarDigest = calendarDigest.ifBlank { null })
     }.getOrNull()
 
     companion object {
         val saver = listSaver<LevelDraft, String>(
             save = { with(it) { listOf(calendar.toString(), exploratory.toString(), viewed.toString(), prices.name, months, fit, step,
-                reserve, cash, spread, tick, slip, commission, delay, financing, percent, fixed) } },
+                reserve, cash, spread, tick, slip, commission, delay, financing, percent, fixed, calendarDigest) } },
             restore = { a -> LevelDraft().apply {
                 calendar = a[0].toBoolean(); exploratory = a[1].toBoolean(); viewed = a[2].toBoolean()
                 prices = LevelPrices.valueOf(a[3]); months = a[4]; fit = a[5]; step = a[6]; reserve = a[7]; cash = a[8]
                 spread = a[9]; tick = a[10]; slip = a[11]; commission = a[12]; delay = a[13]
-                financing = a[14]; percent = a[15]; fixed = a[16]
+                financing = a[14]; percent = a[15]; fixed = a[16]; calendarDigest = a.getOrNull(17).orEmpty()
             } },
         )
     }
@@ -118,6 +119,18 @@ internal fun LevelEditor(
     val s = draft.source
     val range = draft.fromMs?.let { a -> draft.toMs?.takeIf { a >= 0 && it > a }?.let { UtcRange(a, it + 1) } }
     val request = editor.request()
+    val edition = controller.news.edition
+    val current = editor.calendarDigest
+    QuantActionRow {
+        FotFilterChip(say("Price only", "تەنها نرخ"), current.isEmpty(), { editor.calendarDigest = "" }, testTag = "level_no_news")
+        if (edition != null) FotFilterChip(say("Label releases", "نیشانەی ڕاگەیاندنەکان"),
+            current == edition.digest, { editor.calendarDigest = edition.digest }, testTag = "level_news")
+    }
+    Text(if (current.isNotEmpty()) say("Frozen calendar ${current.take(12)} · known schedule only. Decisions remain price only.",
+        "ڕۆژژمێری جێگیر ${current.take(12)} · تەنها کاتی زانراو. بڕیار بە نرخە.")
+        else say("Unknown event coverage. Import a historical calendar under Settings → Scheduled news to label approaches.",
+            "داپۆشینی هەواڵ نادیارە. بۆ نیشانەکان ڕۆژژمێر لە ڕێکخستنەکان هاوردە بکە."),
+        style = tokens.type.caption, color = tokens.colors.textSecondary)
     val schedule = if (range == null) null else request?.calendar?.takeIf { it.problem(range) == null }?.schedule(range)
     val overlap = schedule?.reserve?.let { LevelRequest.exposureNote(s?.market ?: "XAUUSD", it) }
     var feedIssue by remember(s?.id, editor.prices, editor.exploratory) { mutableStateOf<String?>("Checking feed metadata…") }

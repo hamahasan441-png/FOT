@@ -24,6 +24,10 @@ class SeenData(private val catalog: DatasetCatalog, private val memory: Research
         val tried = (missions.all() ?: return null).filter { it.id != exceptMission && it.data != null && (it.data.datasetId in same || it.data.fingerprint == fingerprint ||
             researchSymbol(it.data.instrument) == name || researchSymbol(it.data.other) == name) }
             .map { maxOf(it.data!!.developmentToMs, it.holdout?.toMs ?: 0L).let { last -> if (last == 0L) 0L else last + it.data.timeframe.minutes * 60_000L } }
-        return (claims + frozen + tried).maxOrNull() ?: 0L
+        val access = (missions.exposure.records() ?: return null).filter {
+            (it.mission.isEmpty() || it.mission != exceptMission || it.kind == PriceAccess.FINAL) &&
+                it.matches(name, fingerprint)
+        }.map { it.until }
+        return (claims + frozen + tried + access).maxOrNull() ?: 0L
     }
 }

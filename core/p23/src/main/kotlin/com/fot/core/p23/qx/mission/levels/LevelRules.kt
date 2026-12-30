@@ -39,7 +39,7 @@ internal object LevelRules {
         val refused = linkedMapOf<String, Int>()
         fun reject(reason: String) { refused[reason] = (refused[reason] ?: 0) + 1 }
         if (rule == LevelRule.ABSTAIN) return Signals(emptyList(), emptyMap())
-        val start = test.from + LevelEvents.PURGE
+        val start = sample.after(test.from)
         val last = test.until - 14 * BAR
         if (rule == LevelRule.TREND) return Signals(sample.trend.filter { it.at in start..last }, emptyMap())
         val c = sample.bars

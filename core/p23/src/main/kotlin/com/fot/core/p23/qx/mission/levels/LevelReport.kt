@@ -37,7 +37,7 @@ object LevelReport {
             append(" · development through ${UtcRange.day(run.plan.coverage.lastDevelopment)} UTC")
             append(" · reserve ${m.holdout?.outcome?.label ?: "closed"}")
             run.validation?.let { v ->
-                append(" · ${v.trials} selection trials · ${v.selected.metrics.trades} trades · ${interval(v.outer)}")
+                append(" · ${v.trials} selection trials · ${run.choices.sumOf { it.equation?.trials?.size ?: 0 }} equation trials · ${v.selected.metrics.trades} trades · ${interval(v.outer)}")
                 append(" · ${conclusion(m)}")
             }
         }
@@ -52,7 +52,9 @@ object LevelReport {
             appendLine()
             appendLine(conclusion(m))
             appendLine()
-            appendLine(snapshot(m))
+            // Wall time and run state are UI metadata. A restarted report hashes the same
+            // scientific content even when the owner paused at a different checkpoint.
+            appendLine("${m.goal.market} M5 · ${m.levelRequest?.prices?.label} · ${m.id}")
             val run = m.levelRun ?: return@buildString
             val plan = run.plan
             val c = plan.request.costs
@@ -73,6 +75,13 @@ object LevelReport {
             appendLine("- Earlier viewing outside this installation, reinstallation or restoring an older backup can compromise blindness.")
             val v = run.validation ?: return@buildString
             val f = v.forecast
+            val edition = plan.request.calendarDigest
+            if (edition == null) appendLine("- Price only. Economic-event coverage is unknown.")
+            else {
+                appendLine("- Schedule SHA-256 $edition · notices known 30 min before through 15 min after a release.")
+                appendLine("- Approaches by known event type ${v.newsCounts}. Types can overlap. UNKNOWN includes missing history.")
+                appendLine("- Schedule annotations do not enter fitting, selection or execution.")
+            }
             appendLine()
             appendLine("## Pre-touch forecasts on the outer tests")
             appendLine("${f.count} labelled · ${f.touched} touched · ${f.outcomes} · censored ${f.censored}")
@@ -80,8 +89,28 @@ object LevelReport {
             appendLine("FOT binary comparator · ${f.legacyResolved} resolved · ${number(f.legacyBinaryBrier)}. No context ${number(f.withoutContextBrier)}. Shuffled labels ${number(f.shuffledBrier)}.")
             appendLine("Calibration by top probability · " + f.calibration.joinToString(" | ") { "n=${it.count} ${number(it.predicted)} vs ${number(it.observed)}" })
             appendLine()
+            appendLine("## Frozen forecast cards")
+            run.choices.forEach { choice ->
+                val card = choice.card
+                appendLine("- Fold ${choice.index + 1} · ${card.version} · ${card.training.dates} · ${card.fitHash}")
+                appendLine("  Fit n=${card.rows} through ${card.trainedThrough}. Calibration n=${card.calibrationRows} from ${card.calibrationFrom ?: "unavailable"}. Temperature ${card.temperature}.")
+                appendLine("  ${card.features}. ${if (card.calibrated) "Training means and scales stored in the frozen choice." else "Smoothed frequency fallback."}")
+            }
+            appendLine()
+            appendLine("## Sparse equation comparator")
+            appendLine("P(BOUNCE) from closed OHLC. Results are descriptive. Validation chooses terms only within development.")
+            for (choice in run.choices) choice.equation?.let { model ->
+                val scored = run.receipts[choice.index].equation
+                appendLine("- Fold ${choice.index + 1} · ${model.version} · seed ${model.seed} · ${model.trained} fit / ${model.validated} check · ${model.trials.size} trials · ${model.complexity} nodes.")
+                appendLine("  Inner Brier ${number(model.selectedError)} vs ${number(model.simpleError)}. Outer ${number(scored?.brier)} vs ${number(scored?.frequencyBrier)} (n=${scored?.n ?: 0}). ${model.reason}")
+                if (model.terms.isNotEmpty()) {
+                    appendLine("  Start at ${number(model.intercept)}. Add the weighted standardized terms clipped to ±5, then constrain probability to [0,1].")
+                    for (t in model.terms) appendLine("  - ${t.expression} · weight ${t.weight} · mean ${t.mean} · scale ${t.scale} · ${t.lookback} prior bars")
+                }
+            }
+            appendLine()
             appendLine("## Outer trades after costs")
-            appendLine("${plan.rules.size} rules, ${v.trials} selection trials, ${v.replays} inner and outer replay paths. ${m.aiRequests} AI proposals.")
+            appendLine("${plan.rules.size} rules, ${v.trials} selection trials · ${run.choices.sumOf { it.equation?.trials?.size ?: 0 }} equation trials, ${v.replays} inner and outer replay paths. ${m.aiRequests} AI proposals.")
             appendLine("${interval(v.outer)} · ${v.positiveWindows}/${run.receipts.size} positive windows.")
             appendLine("Paired vs reclaim · ${interval(v.selected.pairedVsBaseline)}")
             appendLine(if (v.selected.pairedVsBaseline.positive && v.passed) "The development comparison supports a difference. Check final paired evidence separately."
@@ -110,6 +139,7 @@ object LevelReport {
             appendLine()
             appendLine("## Decisions and limitations")
             (v.failures + v.rejected + v.excluded).forEach { appendLine("- $it") }
+            LevelKnowledge.diagnose(run).forEach { appendLine("- ${it.issue} · ${it.impact} Next study · ${it.nextStudy}") }
             m.holdout?.let { appendLine("- ${it.reason}") }
             run.final?.let { appendLine("- Final daily · ${interval(it.primary)}. Paired · ${interval(it.paired)}. 1.5× costs · ${number(it.oneAndHalfR)} R.") }
             appendLine("Nothing was traded. A historical result cannot approve a strategy.")

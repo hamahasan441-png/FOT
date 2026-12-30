@@ -143,7 +143,7 @@ private fun DrawScope.drawWindows(scene: LiveScene, g: ChartGeometry, mapper: Ch
 private fun DrawScope.drawResult(w: LiveWindow, mapper: ChartTimePriceMapper, bottom: Float, t: FotTokens) {
     val a = mapper.xForTime(w.testFromMs)
     val b = mapper.xForTime(w.testToMs)
-    val r = w.returnPct
+    val r = w.result
     val color = if (r == null || w.phase == WindowPhase.NOT_TESTED) t.colors.unknown else if (r > 0) t.colors.positive else t.colors.negative
     drawRect(color.copy(alpha = 0.85f), Offset(a, bottom - 4f * density), Size((b - a - density).coerceAtLeast(density), 4f * density))
 }

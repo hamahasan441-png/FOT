@@ -1,6 +1,8 @@
 package com.fot.core.p23.qx.mission.levels
 
 import com.fot.core.p23.common.Hashing
+import com.fot.core.p23.quant.factor.EquationFit
+import com.fot.core.p23.quant.factor.EquationScore
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
 import kotlinx.serialization.Serializable
@@ -13,6 +15,8 @@ data class LevelPrediction(
     val predictedAt: Long, val level: Double, val atr: Double, val regime: String,
     val inputs: List<Double>, val probabilities: List<Double>, val touchClose: Long?, val outcomeAt: Long,
     val outcome: LevelOutcome?, val censored: String,
+    /** Null for price only. Empty list means unknown coverage at this prediction. */
+    val calendar: List<com.fot.core.p23.marketdata.news.ReleaseNotice>? = null,
 )
 
 @Serializable
@@ -26,11 +30,13 @@ data class InnerTrial(
 data class LevelChoice(
     val plan: String, val index: Int, val window: LevelFold, val trials: List<InnerTrial>,
     val rule: LevelRule, val card: ForecastCard, val reasons: Map<String, String>, val seal: String = "",
+    val equation: EquationFit? = null,
+    val forecast: FrozenForecast? = null,
 ) {
     private fun digest() = Hashing.sha256(Json.encodeToString(serializer(), copy(seal = "")))
     fun freeze() = copy(seal = digest())
     val intact get() = seal == digest() && trials.all { it.check.until <= window.test.from && it.model.training.until <= it.check.from } &&
-        card.training == window.development
+        card.training == window.development && forecast != null && card.fitHash == forecast.digest && (equation == null || equation.valid && equation.validationEnds < window.test.from)
 }
 
 @Serializable
@@ -40,17 +46,18 @@ data class LevelLedger(val trades: List<LevelTrade>, val excluded: Map<String, I
 data class LevelRecord(
     val mission: String, val synthetic: Boolean, val choice: LevelChoice, val days: List<Long>,
     val predictions: List<LevelPrediction>, val scores: ForecastStats, val ledgers: Map<String, LevelLedger>,
+    val equation: EquationScore? = null,
 ) {
     val chosen get() = ledgers.getValue(choice.rule.name)
     val digest get() = Hashing.sha256(Json.encodeToString(serializer(), this))
     fun receipt() = LevelReceipt(choice.index, choice.seal, choice.rule, days.size, predictions.size, chosen.trades.size,
-        chosen.trades.sumOf { it.r }, ledgers.values.any { it.incomplete }, digest)
+        chosen.trades.sumOf { it.r }, ledgers.values.any { it.incomplete }, digest, equation)
 }
 
 @Serializable
 data class LevelReceipt(
     val index: Int, val choice: String, val rule: LevelRule, val days: Int, val events: Int, val trades: Int,
-    val netR: Double, val incomplete: Boolean, val sha256: String,
+    val netR: Double, val incomplete: Boolean, val sha256: String, val equation: EquationScore? = null,
 )
 
 @Serializable
@@ -59,6 +66,7 @@ data class LevelVerdict(
     val firstLosingCost: Double?, val comparisons: List<LevelComparison>, val regimes: Map<String, MeanInterval>,
     val forecast: ForecastStats, val failures: List<String>, val excluded: List<String>, val trials: Int,
     val replays: Int, val rejected: List<String>,
+    val newsCounts: Map<String, Int> = emptyMap(),
 ) {
     val selected get() = comparisons.first()
     val passed get() = failures.isEmpty()
@@ -78,11 +86,19 @@ data class LevelRun(
     val receipts: List<LevelReceipt> = emptyList(), val validation: LevelVerdict? = null,
     val finalChoice: LevelChoice? = null, val final: LevelFinal? = null,
 ) {
+    /** One rule across its fixed inner checks is one selection trial. All attempts,
+     * including unselected equations, are charged to the same search budget. */
+    val usedTrials get() = (choices + listOfNotNull(finalChoice)).sumOf { c ->
+        c.trials.map { it.rule }.distinct().size + (c.equation?.trials?.size ?: 0)
+    }
+    val testedRules get() = if (receipts.isEmpty()) 0 else plan.rules.size
+
     fun checkState() {
         check(plan.intact && plan.rules.firstOrNull() == LevelRule.RECLAIM && plan.rules.distinct() == plan.rules)
         check(receipts.size <= choices.size && choices.size - receipts.size <= 1 && choices.size <= plan.schedule.folds.size)
         choices.forEachIndexed { i, c ->
             check(c.intact && c.index == i && c.plan == plan.hash && c.window == plan.schedule.folds[i])
+            check((c.equation?.trials?.size ?: 0) <= plan.equationBudget && plan.maximumTrials <= plan.budget.searchTrials)
             check(c.rule == LevelRule.ABSTAIN || c.rule in plan.rules)
             receipts.getOrNull(i)?.let { check(it.index == i && it.choice == c.seal && it.rule == c.rule) }
         }

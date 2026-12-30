@@ -37,7 +37,24 @@ internal data class Observed(val approach: Approach, val touch: Int?, val end: I
 internal data class LevelSample(
     val bars: List<Candle>, val events: List<Observed>, val overlaps: Int, val invalidated: Int,
     val gaps: Int, val days: List<Long>, val trend: List<Decision>,
-)
+) {
+    private fun lowerBound(at: Long): Int =
+        bars.binarySearchBy(at) { it.openTimeEpochMs }.let { if (it >= 0) it else -it - 1 }
+
+    /** Require enough *observed* closed bars even across weekends or sparse sessions.
+     * Times in these calculations are metadata, never prices, targets or trade outcomes. */
+    fun after(boundary: Long): Long {
+        val i = lowerBound(boundary) + LevelEvents.PURGE_BARS - 1
+        val last = bars.getOrNull(i) ?: return Long.MAX_VALUE
+        return maxOf(boundary + LevelEvents.PURGE, last.openTimeEpochMs + BAR)
+    }
+
+    fun before(boundary: Long): Long {
+        val i = lowerBound(boundary) - LevelEvents.PURGE_BARS
+        val first = bars.getOrNull(i) ?: return Long.MIN_VALUE
+        return minOf(boundary - LevelEvents.PURGE, first.openTimeEpochMs)
+    }
+}
 
 internal object LevelEvents {
     private const val HOUR = 12 * BAR
@@ -45,7 +62,10 @@ internal object LevelEvents {
     private const val ATR = 14
     private const val EPS = 1e-10
     private const val MAX_AGE = 3 * DAY
-    const val PURGE = 32 * BAR
+    // Up to 6 bars to touch, 11 more to confirm, 6 for a retest, 12 holding,
+    // a delayed entry, a delayed exit and one additional complete bar at the boundary.
+    const val PURGE_BARS = 6 + 11 + 6 + 12 + 1 + 1 + 1
+    const val PURGE = PURGE_BARS * BAR
 
     /** Complete UTC buckets only. A hole cannot turn an old partial candle into current context. */
     fun completed(c: List<Candle>, i: Int, count: Int): Candle? {
@@ -114,6 +134,13 @@ internal object LevelEvents {
             }
             if (before != null && t != before.openTimeEpochMs + BAR) {
                 gaps++
+                val missing = (t - before.openTimeEpochMs) / BAR - 1
+                val closed = calendar?.closedBars(before.openTimeEpochMs + BAR, BAR, missing) ?: 0L
+                if (closed != missing) {
+                    // Unknown prices may have touched an active level. Do not retain it across the hole.
+                    invalidated += active.size
+                    active.clear()
+                }
                 hours.clear()
                 fifteen = null
             }

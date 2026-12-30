@@ -17,6 +17,26 @@ class TaskPolicyTest {
         task.copy(mandate = TaskMandate.freeze(task, TaskAccess("endpoint", false, false, "2", f.tools().permitted())))
     }
 
+    @Test fun compactStatePinsAnOlderClarificationFailedCheckAndEvidenceIndex() {
+        val task = agreed().copy(
+            plan = listOf("Read the authorized chart", "Check prior evidence"),
+            notes = listOf(AgentNote(1, NoteKind.OWNER, "M5 only"), AgentNote(2, NoteKind.CHECK, "Contradictory observation")) +
+                List(10) { AgentNote(3, NoteKind.REFUSED, "Later refusal $it ".repeat(24)) },
+            evidence = List(12) { i -> AgentEvidence("E${i + 1}", "StudyPriceLevels", emptyMap(), "host",
+                if (i == 1) EvidenceState.FAILED else EvidenceState.OK, "history ".repeat(400)) },
+        ).revise(PlanTrigger.REJECTED, "Evidence conflicted.")
+        val phone = com.fot.core.p23.omega.ai.phone.PhonePrompt.room(4_096)
+        for (room in listOf(PromptRoom.FULL, phone)) {
+            val p = AgentPrompts.next(task, f.tools().world(), f.tools().specs(), false, room = room)
+            val view = p.user + p.then
+            for (s in listOf(task.goal, task.id, "M5 only", "Contradictory observation", "Unsuccessful E2", "E1", "E12")) {
+                assertTrue(s, s in view)
+            }
+        }
+        assertEquals(12, task.evidence.size)
+        assertTrue(task.mandate!!.matches(task))
+    }
+
     @Test fun noSilentGoalBudgetOrPermissionChangeAndAClarificationIsSeparate() {
         val task = agreed()
         val mandate = task.mandate!!

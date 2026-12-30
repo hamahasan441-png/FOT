@@ -375,14 +375,17 @@ class MasterAiChat internal constructor(private val controller: AutonomousContro
         }
         val budget = s.researchBudget(goal.deepResearch)
         val waits = controller.missionActive
-        val refused = controller.createMission(instruction, budget, if (budget.aiProposals > 0) s.model else "", "", model(),
-            requestId = asked.researchId(), original = asked.text)
-        val made = controller.newestMission
-        reply(asked, when {
-            refused != null || made == null -> words.researchRefused(refused.orEmpty())
-            waits -> words.researchQueued(made.goal, budget, made.id)
-            else -> words.researchStarted(made.goal, budget, made.id)
-        })
+        controller.authorize(model(), { runner ->
+            runner.create(instruction, budget, if (budget.aiProposals > 0) s.model else "", "",
+                requestId = asked.researchId(), original = asked.text)
+        }) { refused ->
+            val made = controller.newestMission
+            if (messages.any { it.id == asked.id }) reply(asked, when {
+                refused != null || made == null -> words.researchRefused(refused.orEmpty())
+                waits -> words.researchQueued(made.goal, budget, made.id)
+                else -> words.researchStarted(made.goal, budget, made.id)
+            })
+        }
     }
 
     // ------------------------------------------------------------------ the AI model of the owner

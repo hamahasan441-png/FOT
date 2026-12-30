@@ -191,6 +191,24 @@ class FormulaSearch(private val study: TimingStudy, private val maxText: Int = 3
             "corr(delta(close, 1) / close, delta(other_close, 1) / other_close, 60)",
             "and(low < delay(ts_min(low, 20), 1), delay(ts_min(other_low, 20), 1) <= other_low) - and(delay(ts_max(high, 20), 1) < high, other_high <= delay(ts_max(other_high, 20), 1))")
         private val WINDOWS = listOf(3, 5, 8, 12, 20, 30, 40, 60, 90)
+
+        /** Small dimensionless grammar for historical sparse regression. All terminals are OHLC.
+         * Use the same typed parser, canonical forms and evaluator as ordinary formula discovery. */
+        internal fun equationTerms(seed: Long): List<String> {
+            val simple = listOf("(close - open) / close", "(high - low) / close",
+                "(close - low) / close", "(high - close) / close")
+            val windows = WINDOWS.filter { it <= SparseEquation.MAX_LOOKBACK }.flatMap { n ->
+                listOf("delta(close, $n) / close", "(close - mean(close, $n)) / close", "std(close, $n) / close")
+            }
+            val random = Random(seed)
+            val atoms = simple + windows
+            val crosses = List(12) {
+                val a = atoms[random.nextInt(atoms.size)]
+                val b = atoms[random.nextInt(atoms.size)]
+                "($a) * ($b)"
+            }
+            return simple.take(2) + (simple.drop(2) + windows + crosses).shuffled(random)
+        }
         private val WRAPS = listOf(FactorOperator.MEAN, FactorOperator.DELTA, FactorOperator.TS_RANK, FactorOperator.STD, FactorOperator.SLOPE, FactorOperator.DECAY)
     }
 }

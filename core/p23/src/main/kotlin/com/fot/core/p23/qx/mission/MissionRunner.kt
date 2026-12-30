@@ -119,6 +119,7 @@ class MissionRunner(
     /** What all research of this phone stores now, for the limit of a mission. */
     private val storedBytes: () -> Long = { 0L },
     private val quotes: QuoteArchive? = null,
+    private val calendar: com.fot.core.p23.marketdata.news.EconomicCalendar? = null,
 ) {
     sealed interface Created {
         data class Saved(val mission: ResearchMission, val reused: Boolean = false) : Created
@@ -127,7 +128,16 @@ class MissionRunner(
 
     /** [datasetId] is a dataset that the owner chose, or empty to look for one. */
     fun create(text: String, budget: MissionBudget, model: String = "", datasetId: String = "", notBeforeMs: Long? = null,
-        requestId: String = "", original: String = ""): Created = synchronized(creation) {
+        requestId: String = "", original: String = ""): Created = try {
+        synchronized(creation) {
+            store.exclusive("create", { Created.Refused("Another mission is being saved. Check the queue.") }) {
+                createText(text, budget, model, datasetId, notBeforeMs, requestId, original)
+            }
+        }
+    } catch (_: java.io.IOException) { Created.Refused("The research folder is unavailable.") }
+
+    private fun createText(text: String, budget: MissionBudget, model: String, datasetId: String, notBeforeMs: Long?,
+                           requestId: String, original: String): Created {
         if (requestId.isNotEmpty() && !requestId.matches(Regex("[a-zA-Z0-9._-]{1,128}")) ||
             original.length > ResearchGoal.MAX_TEXT) return Created.Refused("Invalid research request.")
         val mandate = if (requestId.isEmpty()) null else MissionMandate(
@@ -281,7 +291,7 @@ class MissionRunner(
         private val data get() = m.data!!
         private var loaded: MarketSeries? = null
         private val levels by lazy {
-            LevelResearch(store, catalog, quotes, { m }, ::save, ::seenUntil, plans::developmentLimit, nowMs,
+            LevelResearch(store, catalog, quotes, calendar, memory, { m }, ::save, ::seenUntil, plans::developmentLimit, nowMs,
                 guard = {
                     pausePoint()
                     if (usedUp) throw Halt(MissionState.FAILED, if (overTime) "Approved time exhausted." else "Approved storage exhausted.")
@@ -291,9 +301,11 @@ class MissionRunner(
         }
 
         fun save(next: ResearchMission) {
-            m = next.copy(usedMs = spent)
-            clock = working()
-            m = store.checkpoint(m)
+            val checkpointAt = working()
+            val candidate = next.copy(usedMs = m.usedMs + (checkpointAt - clock).coerceAtLeast(0L))
+            // A failed write cannot turn the next in-memory result into a committed one.
+            m = store.checkpoint(candidate)
+            clock = checkpointAt
             changed(m)
         }
 
@@ -337,7 +349,13 @@ class MissionRunner(
                 say(ResearchEventKind.RESEARCH_COMPLETED, MissionReport.conclusion(m))
             } catch (e: Halt) {
                 say(if (e.state == MissionState.FAILED) ResearchEventKind.RESEARCH_COMPLETED else ResearchEventKind.RESEARCH_WAITING, "${e.state.label}. ${e.message}")
-                save(m.copy(state = e.state, message = e.message.orEmpty(), blocked = e.state == MissionState.FAILED))
+                try {
+                    save(m.copy(state = e.state, message = e.message.orEmpty(), blocked = e.state == MissionState.FAILED))
+                } catch (_: Exception) {
+                    m = m.copy(state = MissionState.FAILED, blocked = true,
+                        message = "Could not checkpoint the interruption. The last durable checkpoint is authoritative.")
+                    changed(m)
+                }
             } catch (e: Exception) {
                 val text = "${m.nextStep?.label ?: "End"}: ${e.message ?: e.javaClass.simpleName}"
                 say(ResearchEventKind.RESEARCH_COMPLETED, text)

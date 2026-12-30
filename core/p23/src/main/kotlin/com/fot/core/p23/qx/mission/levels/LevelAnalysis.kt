@@ -1,7 +1,6 @@
 package com.fot.core.p23.qx.mission.levels
 
 import com.fot.core.p23.qx.mission.levels.LevelWalkForward.Companion.COST15
-import com.fot.core.p23.qx.mission.levels.LevelWalkForward.Companion.COST20
 
 internal object LevelAnalysis {
     const val LOCAL_WINNER = "Inner winner or abstain"
@@ -57,9 +56,7 @@ internal object LevelAnalysis {
         val crossing = when {
             primary.isEmpty() -> null
             total <= 0 -> 1.0
-            stress.getValue(COST15) <= 0 -> 1.5
-            stress.getValue(COST20) <= 0 -> 2.0
-            else -> null
+            else -> LevelWalkForward.costGrid.entries.firstOrNull { (name, _) -> stress.getValue(name) <= 0 }?.value
         }
         val wins = records.count { it.chosen.trades.sumOf { t -> t.r } > 0 }
         val failures = buildList {
@@ -79,12 +76,18 @@ internal object LevelAnalysis {
         val excluded = listOf(
             "PBO and DSR omitted. A small, changing set of fitted procedures is not a matrix of independent fixed trials.",
             "No claim of causality. Controls are diagnostics on matched days. The primary hypothesis is the fixed selection procedure.",
-            "No order flow or news assumptions. Price only.",
+            "Prices alone drive signals. No order flow or release values. Missing schedules are unknown.",
         )
+        val news = if (plan.request.calendarDigest == null) emptyMap() else records.asSequence()
+            .flatMap { it.predictions.asSequence() }.flatMap { p ->
+                val notices = checkNotNull(p.calendar)
+                check(notices.all { it.knownMs <= p.predictedAt && it.publishedMs <= p.predictedAt })
+                notices.map { it.kind.name }.distinct().ifEmpty { listOf("UNKNOWN") }.asSequence()
+            }.groupingBy { it }.eachCount()
         return LevelVerdict(scores, wins, stress, crossing, comparisons, regimes, combine(records.map { it.scores }),
             failures, excluded, records.size * plan.rules.size,
             records.sumOf { it.choice.trials.size + it.ledgers.size },
-            LevelRule.roster.filterNot { it in plan.rules }.map { "${it.name} excluded by the approved candidate or trial limit" })
+            LevelRule.roster.filterNot { it in plan.rules }.map { "${it.name} excluded by the approved candidate or trial limit" }, news)
     }
 
     fun final(record: LevelRecord, seed: Long, guard: () -> Unit): LevelFinal {

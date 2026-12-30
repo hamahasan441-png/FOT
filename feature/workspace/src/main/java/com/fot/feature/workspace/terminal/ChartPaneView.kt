@@ -372,9 +372,10 @@ fun FotChartPane(
 
     // New things that draw themselves now. The chart leaves them out until they are whole.
     val news = controller.news
-    val live = LocalLiveResearch.current
+    val feed = LocalLiveResearch.current
+    val live = feed?.takeIf { it.visibleOn(controller) }
     val openMasterAi = LocalOpenMasterAi.current
-    if (live != null && isActive && !controller.tableMode) LiveResearchPulse(live, controller, keyboardInput)
+    if (feed != null && isActive && !controller.tableMode) LiveResearchPulse(feed, controller, keyboardInput)
     val frame = remember(paneIndex) { ChartFrame() }
     val bars = remember(paneIndex) { BarLook() }
     val symbol = controller.symbolOf(pane)

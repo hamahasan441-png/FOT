@@ -55,6 +55,50 @@ class OmegaLabUiTest {
     private fun utc(day: String) = LocalDate.parse(day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
 
     @Test
+    fun levelStudyKeepsTheOrdinaryChartAndReplaysOnlyVerifiedOuterRecords() {
+        val c = controller(temp.newFolder())
+        val id = c.importTestGold(6_000, 0.002, seed = 1337L, synthetic = true)
+        val before = c.terminal.state
+        val calls = c.research.chartCalls
+        show(c)
+        click("mission_levels")
+        click("level_explore_import")
+        click("level_price_BID")
+        rule.onNodeWithTag("level_spread").performTextReplacement("20")
+        rule.waitForIdle()
+        assertTrue(c.missions.isEmpty())
+        click("mission_start")
+        waitUntil { !c.missionRunning && c.mission?.state?.finished == true }
+        val m = c.mission!!
+        assertEquals(m.message, MissionState.COMPLETE, m.state)
+        assertTrue(m.levelRun!!.plan.synthetic)
+        waitUntil { c.labTerminal.datasetFor()?.datasetId == id }
+        rule.onNodeWithTag("lab_market_time").assert(hasText("Synthetic", substring = true))
+        rule.onNodeWithTag("lab_result").assert(hasText("Synthetic", substring = true))
+        assertEquals(before, c.terminal.state)
+        assertEquals(calls, c.research.chartCalls)
+        assertTrue(c.labTerminal.datasetFor()!!.series.candles.none { it.openTimeEpochMs >= m.data!!.holdoutFromMs })
+        click("lab_tab_3")
+        rule.onNodeWithTag("lab_level_choices").assertExists()
+        click("lab_tab_4")
+        rule.onNodeWithTag("lab_level_windows").assertExists()
+        click("lab_window_compare")
+        rule.onNodeWithTag("lab_level_compare").assertExists()
+        click("level_replay_0")
+        waitUntil { rule.onAllNodesWithTag("level_replay_chart").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("level_replay_time").assert(hasText("1 /", substring = true))
+        click("level_next")
+        rule.onNodeWithTag("level_replay_time").assert(hasText("2 /", substring = true))
+        click("level_previous")
+        click("level_replay_close")
+        click("lab_close")
+        assertEquals(before, c.terminal.state)
+        assertEquals(calls, c.research.chartCalls)
+        assertEquals(m.reportHash, c.mission!!.reportHash)
+        assertEquals(null, c.mission!!.holdout)
+    }
+
+    @Test
     fun tournamentUsesTheSelectedMarketAndShowsSavedRanksAndExclusions() {
         val c = controller(temp.newFolder())
         c.importTestGold(9_000, seed = 4)
@@ -88,6 +132,8 @@ class OmegaLabUiTest {
     fun startBacktestResearchesExactlyTheChosenDaysInTheLab() {
         val c = controller(temp.newFolder())
         val dataset = c.importTestGold(9_000, seed = 4)
+        val before = c.terminal.state
+        val calls = c.research.chartCalls
         show(c)
         rule.onNodeWithTag("mission_start").assertIsNotEnabled()
         click("mission_market_XAUUSD")
@@ -100,10 +146,13 @@ class OmegaLabUiTest {
         click("mission_trials_80")
         click("mission_rules_1")
         click("mission_start")
+        waitUntil { lab }
         assertTrue("Start Research opens the Lab", lab)
         rule.onNodeWithTag("omega_lab").assertExists()
         rule.onNodeWithTag("lab_chart").assertExists()
-        waitUntil { c.terminal.datasetFor()?.datasetId == dataset }
+        waitUntil { c.labTerminal.datasetFor()?.datasetId == dataset }
+        assertEquals(before, c.terminal.state)
+        assertEquals(calls, c.research.chartCalls)
         rule.waitForIdle()
         rule.onNodeWithTag("price_source").assert(hasText("XAUUSD", substring = true) and !hasText("SYNTHETIC", substring = true))
         waitUntil { !c.missionRunning && c.mission?.state?.finished == true }
@@ -157,6 +206,9 @@ class OmegaLabUiTest {
         rule.onNodeWithTag("mission_conclusion").assertExists()
         click("mission_lab")
         assertTrue(lab)
+        assertEquals(before, c.terminal.state)
+        assertEquals(calls, c.research.chartCalls)
+        assertTrue(c.labTerminal.datasetFor()!!.series.candles.all { it.openTimeEpochMs in m.data!!.fromMs..m.data!!.developmentToMs })
         assertEquals("the chart of the owner is not one of the mission", null, ChartDatasets.datasetId(c.terminal.state.activePane().instrumentId).takeIf { m.viewBefore.isNotEmpty() })
     }
 
@@ -181,6 +233,7 @@ class OmegaLabUiTest {
         rule.onNodeWithTag("mission_start_day").performTextReplacement("2099-01-01")
         rule.onNodeWithTag("mission_start_time").performTextReplacement("08:15")
         click("mission_start")
+        waitUntil { lab && c.mission != null }
         val m = c.mission!!
         assertTrue(lab && m.queued && !c.missionRunning && m.log.isEmpty())
         assertEquals(m.id to (utc("2099-01-01") + 495 * 60_000L), wake)

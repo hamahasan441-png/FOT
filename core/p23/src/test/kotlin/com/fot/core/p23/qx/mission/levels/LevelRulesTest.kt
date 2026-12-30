@@ -63,6 +63,19 @@ class LevelRulesTest {
         }
     }
 
+    @Test fun embargoCountsObservedBarsAcrossAWeekendInBothDirections() {
+        val bars = List(200) { i ->
+            val closed = if (i < 100) 0 else 576
+            Candle((i + closed) * BAR, 5.0, 6.0, 4.0, 5.0, 1.0)
+        }
+        val s = LevelEvents.sample(bars)
+        assertEquals(38, LevelEvents.PURGE_BARS)
+        assertEquals(bars[117].openTimeEpochMs + BAR, s.after(bars[80].openTimeEpochMs))
+        assertEquals(bars[82].openTimeEpochMs, s.before(bars[120].openTimeEpochMs))
+        assertEquals(Long.MAX_VALUE, s.after(bars[190].openTimeEpochMs))
+        assertEquals(Long.MIN_VALUE, s.before(bars[30].openTimeEpochMs))
+    }
+
     @Test fun noPartialContextAndNoGapBackdating() {
         val c = List(12) { i -> Candle(i * BAR, i + 10.0, i + 10.5, i + 9.5, i + 10.0, 1.0) }
         assertNull(LevelEvents.completed(c, 1, 3))
@@ -91,6 +104,13 @@ class LevelRulesTest {
         val left = LevelForecast.fit(truncated, train)
         val right = LevelForecast.fit(moved, train)
         assertEquals(left.card, right.card)
+        assertEquals(left.snapshot(), right.snapshot())
+        assertEquals(64, left.card.fitHash.length)
+        val restored = LevelForecast.restore(left.card, left.snapshot())
+        for (row in truncated.events) assertEquals(left.predict(row.approach), restored.predict(row.approach))
+        assertThrows(IllegalArgumentException::class.java) {
+            LevelForecast.restore(left.card.copy(fitHash = "changed"), left.snapshot())
+        }
         for (rule in LevelRule.entries) {
             assertEquals(rule.name, LevelRules.signals(rule, truncated, test, left), LevelRules.signals(rule, moved, test, right))
         }

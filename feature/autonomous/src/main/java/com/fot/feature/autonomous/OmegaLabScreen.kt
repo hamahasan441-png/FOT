@@ -63,7 +63,6 @@ import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStep
 import com.fot.core.p23.qx.mission.ResearchMission
 import com.fot.feature.workspace.terminal.LocalSpeakToMasterAi
-import com.fot.feature.workspace.terminal.ResearchChart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -96,7 +95,6 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
     val t = FotTheme.tokens
     LaunchedEffect(Unit) { controller.loadMissions() }
     val m = controller.mission
-    LaunchedEffect(m?.id, m?.data?.datasetId) { m?.let(controller::showMissionMarket) }
     Column(Modifier.fillMaxSize().testTag("omega_lab")) {
         if (m == null) {
             LabBar(null, false, onClose, onOpenMasterAi)
@@ -111,7 +109,11 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
         var tallChart by rememberSaveable { mutableStateOf(1f - TALL_PANEL) }
         val plan = replay
         if (plan != null && m.state == MissionState.COMPLETE && !controller.missionRunning) {
-            androidx.compose.runtime.key(m.id, plan) { LabReplay(controller, m, plan) { replay = null } }
+            androidx.compose.runtime.key(m.id, plan) {
+                val index = plan.removePrefix("level/").toIntOrNull()?.takeIf { plan.startsWith("level/") && m.levelRun != null }
+                if (index != null) LabLevelReplay(controller, m, index) { replay = null }
+                else LabReplay(controller, m, plan) { replay = null }
+            }
             return@Column
         }
         LabBar(m, controller.missionRunning, onClose, onOpenMasterAi)
@@ -122,7 +124,7 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
             if (wide) {
                 val span = (constraints.maxWidth - grip).coerceAtLeast(1)
                 Row(Modifier.fillMaxSize()) {
-                    ResearchChart(controller.terminal, Modifier.weight(wideChart).fillMaxHeight().testTag("lab_chart"))
+                    LabChart(controller, m, Modifier.weight(wideChart).fillMaxHeight().testTag("lab_chart"))
                     ChartDivider(true, span, wideChart, 0.35f..0.67f) { wideChart = it }
                     LabPanel(controller, m, { replay = it }, section, { section = it }, true, null,
                         Modifier.weight(1f - wideChart).fillMaxHeight())
@@ -130,7 +132,7 @@ fun OmegaLabScreen(controller: AutonomousController, onClose: () -> Unit, onOpen
             } else {
                 val span = (constraints.maxHeight - grip).coerceAtLeast(1)
                 Column(Modifier.fillMaxSize()) {
-                    ResearchChart(controller.terminal, Modifier.weight(tallChart).fillMaxWidth().testTag("lab_chart"))
+                    LabChart(controller, m, Modifier.weight(tallChart).fillMaxWidth().testTag("lab_chart"))
                     if (open) ChartDivider(false, span, tallChart, 0.25f..0.65f) { tallChart = it }
                     LabPanel(controller, m, { replay = it }, section, { section = it; open = true }, open, { open = !open },
                         if (open) Modifier.fillMaxWidth().weight(1f - tallChart) else Modifier.fillMaxWidth())
@@ -215,7 +217,8 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, repla
             if (onFold != null) FotIconButton(if (open) Icons.Filled.ExpandMore else Icons.Filled.ExpandLess, if (open) "Give the chart the whole screen" else "Show the sections", onFold, testTag = "lab_fold")
         }
         if (!open) return@Column
-        val searches = when (section) {
+        val levels = m.levelRun
+        val searches = if (levels != null) emptyList() else when (section) {
             LabSection.CLAIMS, LabSection.STRATEGIES, LabSection.REJECTED, LabSection.RESOURCES ->
                 androidx.compose.runtime.key(m.id) { missionSearches(controller, m, running).value }
             else -> null
@@ -240,15 +243,16 @@ private fun LabPanel(controller: AutonomousController, m: ResearchMission, repla
             verticalArrangement = Arrangement.spacedBy(t.space.space3),
         ) {
             when (section) {
-                LabSection.LEARNING -> LabLearning(m, choose)
+                LabSection.LEARNING -> if (levels != null) LevelFindings(m, levels.validation, false) else LabLearning(m, choose)
                 LabSection.LIBRARY -> LabLibrary(controller, m) { choose(LabSection.COMPARE) }
                 LabSection.NOW -> LabNow(controller, m, choose)
                 LabSection.QUEUE -> LabQueue(controller, m)
                 LabSection.CLAIMS -> searches?.let { LabClaims(m, it) } ?: LabReading()
-                LabSection.STRATEGIES -> searches?.let { LabStrategies(m, it, LabView.searching(m, controller.research.scene, running)) } ?: LabReading()
+                LabSection.STRATEGIES -> if (levels != null) LevelStrategies(m, levels) else searches?.let { LabStrategies(m, it, LabView.searching(m, controller.research.scene, running)) } ?: LabReading()
                 LabSection.WINDOWS -> LabWindows(controller, m, choose)
-                LabSection.COMPARE -> LabCompare(controller, m, replay)
-                LabSection.REJECTED -> searches?.let { LabRejected(m, it) } ?: LabReading()
+                LabSection.COMPARE -> if (levels != null) LevelCompare(m, levels, replay.takeIf { m.state == MissionState.COMPLETE && !running })
+                    else LabCompare(controller, m, replay)
+                LabSection.REJECTED -> if (levels != null) LevelFindings(m, levels.validation, true) else searches?.let { LabRejected(m, it) } ?: LabReading()
                 LabSection.EVIDENCE -> LabEvidence(controller, m)
                 LabSection.RESOURCES -> searches?.let { LabResources(controller, m, it) } ?: LabReading()
             }
