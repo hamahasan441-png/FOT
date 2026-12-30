@@ -71,7 +71,7 @@ class SnrzReader(
     fun forget(done: (List<SnrzSignal>) -> Unit) = worker.execute { if (!signals.clear()) onProblem(signals.warning ?: "The signals could not be deleted."); done(signals.all()) }
 
     private fun save(live: Boolean, input: SnrzInput, report: SnrzReport): List<SnrzSignal> {
-        if (!live) return emptyList()
+        if (!live || input.synthetic) return emptyList()
         signals.settle(input)
         return signals.offer(report).also { signals.warning?.let(onProblem) }
     }
@@ -89,6 +89,7 @@ class SnrzReader(
         val input = r.input()
         val report = SnrzEngine.read(input) { off || next.get()?.let { it.symbol != r.symbol || it.feedId != r.feedId } == true } ?: return
         save(r.live, input, report).forEach(onSignal)
-        publish(report, signals.all())
+        val saved = if (r.synthetic) emptyList() else signals.all().filter { it.closedMs <= r.asOfMs }.map { it.asOf(r.asOfMs) }
+        publish(report, saved)
     }
 }

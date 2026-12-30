@@ -33,24 +33,37 @@ object CrossMarkets {
     const val RECENT = 50
 
     fun read(x: EngineInput, others: List<MarketSeries>): List<CrossMarket> = others.asSequence()
-        .filter { it.timeframe == x.series.timeframe && it.isSynthetic == x.series.isSynthetic && (it.symbol != x.series.symbol || it.feedId != x.series.feedId) }
+        .filter { it.publicationLagMs >= 0L && it.timeframe == x.series.timeframe && it.isSynthetic == x.series.isSynthetic && (it.symbol != x.series.symbol || it.feedId != x.series.feedId) }
         .distinctBy { it.symbol to it.feedId }.mapNotNull { one(x, it) }.take(MOST).toList()
 
     private fun one(x: EngineInput, other: MarketSeries): CrossMarket? {
-        val chart = x.bars.takeLast(BARS)
-        val first = chart.firstOrNull()?.openTimeEpochMs ?: return null
-        val last = chart.last().openTimeEpochMs
-        val bars = other.candles.asReversed().asSequence().dropWhile { it.openTimeEpochMs > last || it.openTimeEpochMs + x.barMs + other.publicationLagMs > x.asOfMs }
+        // A recent split needs its own trailing correlation window, ending at confirmation.
+        // Leave the market summary on its current window, including any subsequent change of regime.
+        val window = x.bars.takeLast(BARS + RECENT)
+        val first = window.firstOrNull()?.openTimeEpochMs ?: return null
+        val last = window.last().openTimeEpochMs
+        val knownThrough = Math.subtractExact(x.asOfMs, other.publicationLagMs)
+        val through = minOf(last, Math.subtractExact(knownThrough, x.barMs))
+        val peer = other.candles.asReversed().asSequence().dropWhile { it.openTimeEpochMs > through }
             .takeWhile { it.openTimeEpochMs >= first }.toList().asReversed()
+        val chart = window.takeLast(BARS)
+        val bars = peer.dropWhile { it.openTimeEpochMs < chart.first().openTimeEpochMs }
         val newest = bars.lastOrNull() ?: return null
-        val byTime = bars.associateBy { it.openTimeEpochMs }
-        val beside = chart.map { byTime[it.openTimeEpochMs] }
+        val byTime = peer.associateBy { it.openTimeEpochMs }
+        val beside = window.map { byTime[it.openTimeEpochMs] }
         val basis = BasisRisk.of(chart, bars)
-        val split = basis.correlation?.takeIf { kotlin.math.abs(it) >= ALIKE }?.let { c ->
-            SwingSplits.find(chart, beside, alike = c > 0).lastOrNull { it.knownIndex >= chart.size - RECENT }
-        }
+        val split = listOf(true, false).flatMap { alike ->
+            SwingSplits.find(window, beside, alike).filter { it.knownIndex >= window.size - RECENT }.map { it to alike }
+        }.sortedByDescending { it.first.knownIndex }.firstOrNull { (candidate, alike) ->
+            val end = candidate.knownIndex + 1
+            val start = maxOf(0, end - BARS)
+            val then = BasisRisk.of(window.subList(start, end), beside.subList(start, end).filterNotNull())
+            val c = then.correlation ?: return@firstOrNull false
+            if (alike) c >= ALIKE else c <= -ALIKE
+        }?.first
         return CrossMarket(other.symbol, other.feedLabel, newest.openTimeEpochMs + x.barMs, basis, last - newest.openTimeEpochMs,
-            beside.count { it != null }.toDouble() / chart.size,
-            split?.let { MarketSplit(it.side, chart[it.index].openTimeEpochMs, chart[it.knownIndex].openTimeEpochMs + x.barMs, it.chartWent) })
+            beside.takeLast(BARS).count { it != null }.toDouble() / chart.size,
+            split?.let { MarketSplit(it.side, window[it.index].openTimeEpochMs, window[it.knownIndex].openTimeEpochMs + x.barMs +
+                maxOf(x.series.publicationLagMs, other.publicationLagMs), it.chartWent) })
     }
 }

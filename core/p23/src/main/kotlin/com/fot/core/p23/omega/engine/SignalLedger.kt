@@ -64,11 +64,14 @@ class SignalLedger(file: File?, private val nowMs: () -> Long = System::currentT
         val idea = w.idea ?: return Offer.None
         val target = idea.target ?: return Offer.None
         if (w.certainty != Certainty.CONFIRMED || w.verdict !in setOf(Verdict.BUY, Verdict.SELL)) return Offer.None
-        val id = QuantMath.stableId("sig", w.feedId, w.symbol, w.timeframe, w.closedMs, idea.side, w.rules)
+        if (w.closedMs > w.asOfMs || idea.triggerMs > w.asOfMs || barMs <= 0) return Offer.None
+        // Preserve the installed live IDs, but never let a demo occupy a live signal's key.
+        val id = QuantMath.stableId(if (w.synthetic) "demo-sig" else "sig", w.feedId, w.symbol, w.timeframe, w.closedMs, idea.side, w.rules)
         book.signals.firstOrNull { it.id == id }?.let { return Offer.Known(it) }
         // While one runs, the next bar with the same side is the same signal.
-        book.signals.lastOrNull { it.end == null && it.symbol == w.symbol && it.timeframe == w.timeframe && it.feedId == w.feedId && it.side == idea.side && it.closedMs < w.closedMs }?.let { return Offer.Known(it) }
-        val fresh = !w.synthetic && now - w.closedMs in 0..barMs
+        book.signals.lastOrNull { it.end == null && it.symbol == w.symbol && it.timeframe == w.timeframe && it.feedId == w.feedId &&
+            it.synthetic == w.synthetic && it.rules == w.rules && it.side == idea.side && it.closedMs < w.closedMs }?.let { return Offer.Known(it) }
+        val fresh = !w.synthetic && now - w.closedMs in 0 until barMs
         val record = SignalRecord(id, w.symbol, w.timeframe, w.feedId, w.synthetic, w.rules, idea.side, w.closedMs, idea.entry, idea.stop, target, w.reasons.take(5), now, if (fresh) now else null)
         val saved = keep(book.signals + record)
         // Without the record a restart would send the alert again, so there is none.

@@ -114,7 +114,8 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
         val bars = when (val got = runCatching { controller.live.barsSince(LiveSeriesId(s.instrument, s.timeframe), (now / s.stepMs - BARS + 1) * s.stepMs, BARS) }
             .getOrElse { ProviderResult.Failure("NO_ANSWER", "The market did not answer: ${it.javaClass.simpleName}.") }) {
             is ProviderResult.Failure -> return note(s, w.readUntilMs, got.message)
-            is ProviderResult.Success -> got.value
+            // Only count bars already closed at the sampled exchange time, even if paging crossed a boundary.
+            is ProviderResult.Success -> got.value.takeWhile { it.openTimeEpochMs <= now - s.stepMs }
         }
         val until = bars.lastOrNull()?.let { it.openTimeEpochMs + s.stepMs } ?: return note(s, w.readUntilMs, "The market gave no bars.")
         if (until <= w.readUntilMs) return
@@ -122,7 +123,7 @@ class OwnerAlerts internal constructor(file: File?, private val controller: Auto
         val series = MarketSeries(s.instrument.id.value, s.timeframe, bars, from.feedId, from.displayName, isSynthetic = false,
             volumeSemantics = (if (LiveSources.isJForex(s.instrument)) VolumeSemantics.QUOTED else VolumeSemantics.CENTRALIZED_EXCHANGE).label)
         val answered = CountDownLatch(1)
-        controller.terminal.readings.reader.watch(ReadingRequest(series, maxOf(now, until), live = true)) { new ->
+        controller.terminal.readings.reader.watch(ReadingRequest(series, now, live = true)) { new ->
             new?.let { post(signal(it, s, ExamWords.standing(controller.p23Facade.exams.judge(ReadMarket(it.symbol, it.timeframe, it.feedId)), it.rules))) }
             answered.countDown()
         }

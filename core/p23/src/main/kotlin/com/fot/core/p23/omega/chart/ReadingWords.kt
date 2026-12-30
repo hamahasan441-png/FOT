@@ -50,7 +50,7 @@ object ReadingWords {
     /** One line under the answer: the most telling fact of the mode. */
     fun line(mode: ReadingMode, r: ChartReading): String? = when (mode) {
         ReadingMode.OFF, ReadingMode.SMART -> null
-        ReadingMode.PRO -> listOfNotNull(r.readings.of(AuctionEngine)?.state?.label, r.readings.of(DeltaEngine)?.let { "delta ${pct(it.share)}" }).joinToString(", ").ifEmpty { null }
+        ReadingMode.PRO -> listOfNotNull(r.readings.of(ProfileEngine)?.volumeProxy, r.readings.of(AuctionEngine)?.state?.label, r.readings.of(DeltaEngine)?.let { "delta ${pct(it.share)}" }).joinToString(", ").ifEmpty { null }
         ReadingMode.X -> listOfNotNull(r.readings.of(RegimeEngine)?.label?.name?.lowercase()?.replace('_', ' '), r.readings.of(TimeframeEngine)?.let { t ->
             val up = t.views.count { it.side == Direction.LONG }; val down = t.views.count { it.side == Direction.SHORT }
             if (t.views.isEmpty()) null else if (up >= down) "$up of ${t.views.size} up" else "$down of ${t.views.size} down"
@@ -111,6 +111,7 @@ object ReadingWords {
 
     private fun pro(r: ChartReading, price: (Double) -> String, time: (Long) -> String): List<Fact> = buildList {
         r.readings.of(ProfileEngine)?.let { p ->
+            p.volumeProxy?.let { add(Fact(EngineId.PROFILE, "Volume source", "$it. Executed volume is unavailable.")) }
             fun day(name: String, v: ValueView) = add(Fact(EngineId.PROFILE, name, "POC ${price(v.poc)}, value ${price(v.low)} to ${price(v.high)}"))
             p.developing?.let { day("Today so far", it) }
             p.previous?.let { day("Last day", it) }
@@ -120,10 +121,17 @@ object ReadingWords {
         r.readings.of(BigTradeWatch)?.let { b -> add(Fact(EngineId.BIG_TRADES, "Big trades", if (b.bought + b.sold > 0) "${b.trades.size}, ${share(b.bought / (b.bought + b.sold))} of them bought" else "None yet")) } ?: missing(r, EngineId.BIG_TRADES)
         r.readings.of(AbsorptionEngine)?.let { a -> add(Fact(EngineId.ABSORPTION, "Absorption", a.candidates.lastOrNull()?.let { "${it.kind.label} candidate at ${it.price?.let(price) ?: "no price"}, ${time(it.knownMs)}" } ?: "No candidate")) } ?: missing(r, EngineId.ABSORPTION)
         r.readings.of(SweepEngine)?.let { s -> add(Fact(EngineId.SWEEPS, "Last sweep", s.events.maxByOrNull { it.knownMs }?.let { "${it.kind.label} at ${price(it.level)}, ${time(it.knownMs)}" } ?: "None")) } ?: missing(r, EngineId.SWEEPS)
+        if (r.replayOrDemo) r.readings.of(SweepEngine)?.reviews?.takeLast(3)?.forEach { review ->
+            val stage = review.stage.label
+            val whenKnown = time(review.decidedMs ?: review.watchedMs)
+            add(Fact(EngineId.SWEEPS, "Sweep study · ${time(review.key.eventMs)}",
+                "$stage at $whenKnown. ${review.reason}. ${review.key.rules}, research only."))
+        }
         r.readings.of(TrapEngine)?.candidates?.maxByOrNull { it.knownMs }?.let { add(Fact(EngineId.TRAPS, "Trap candidate", "${if (it.side == Direction.LONG) "Sellers" else "Buyers"} at ${price(it.level)}, ${it.signs.size} signs")) }
         r.readings.of(LiquidityEngine)?.let { l ->
             l.depthHistory?.let { add(Fact(EngineId.LIQUIDITY, "Book history", it)) }
             l.visible?.let { v -> add(Fact(EngineId.LIQUIDITY, "Orders in the book", "${share((1 + v.imbalance) / 2)} on the buy side")) }
+                ?: add(Fact(EngineId.LIQUIDITY, "Order book unavailable", l.bookNote))
             listOfNotNull(l.inferred.filter { it.above }.minByOrNull { it.price }?.let { "above ${price(it.price)}" }, l.inferred.filter { !it.above }.maxByOrNull { it.price }?.let { "below ${price(it.price)}" })
                 .takeIf { it.isNotEmpty() }?.let { add(Fact(EngineId.LIQUIDITY, "Likely stops", it.joinToString(", "))) }
         } ?: missing(r, EngineId.LIQUIDITY)

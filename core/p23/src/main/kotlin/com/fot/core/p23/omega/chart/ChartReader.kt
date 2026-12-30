@@ -76,12 +76,14 @@ class ChartReading(
     val tookMs: Long,
     /** What the exams say about this market, or null when nobody asked them. */
     val judgement: Judgement? = null,
+    /** Research marks are allowed on a replay or a demo only. */
+    val replayOrDemo: Boolean = false,
 ) {
     /** The saved signal that still runs, or null. */
     val running: SignalRecord? get() = signals.lastOrNull { it.end == null }
     val evidence: Map<String, Evidence> by lazy { readings.evidence.associateBy { it.id } }
 
-    internal fun without(track: SignalTrack) = ChartReading(market, asOfMs, world, readings, tentative, emptyList(), closePrice, track, tookMs, judgement)
+    internal fun without(track: SignalTrack) = ChartReading(market, asOfMs, world, readings, tentative, emptyList(), closePrice, track, tookMs, judgement, replayOrDemo)
 }
 
 /**
@@ -149,6 +151,8 @@ class ChartReader(
 
     /** Writes down what is new and how older signals ended. Gives back a new signal whose alert is due now. */
     private fun save(r: ReadingRequest, input: EngineInput, world: WorldState): SignalRecord? {
+        // watch() and the chart share this path. A replay or a demo must never settle a real record.
+        if (!r.live || r.series.isSynthetic) return null
         signals.settle(r.series.symbol, r.series.timeframe.label, r.series.feedId, input.bars, input.barMs)
         val new = signals.offer(world, input.barMs, r.asOfMs) as? SignalLedger.Offer.New ?: return null
         bus.send(OmegaEvent.Signal(r.asOfMs, new.record, new.alert))
@@ -180,8 +184,10 @@ class ChartReader(
         if (r.live) save(r, input, world)?.let(onSignal)
         val tentative = running(input, r.market, world, muted)
         if (left()) return
-        val saved = if (r.series.isSynthetic) emptyList() else asOf(signals.all().filter { it.symbol == r.series.symbol && it.timeframe == r.series.timeframe.label && it.feedId == r.series.feedId }, r.asOfMs)
-        val reading = ChartReading(r.market, r.asOfMs, world, readings, tentative, saved.takeLast(SHOWN), input.last?.close, signals.track(r.series.symbol), (System.nanoTime() - start) / 1_000_000, judgement)
+        // The summary must respect the same cutoff as the plotted signals, including other timeframes.
+        val history = if (r.series.isSynthetic) emptyList() else asOf(signals.all().filter { !it.synthetic && it.symbol == r.series.symbol }, r.asOfMs)
+        val saved = history.filter { it.timeframe == r.series.timeframe.label && it.feedId == r.series.feedId }
+        val reading = ChartReading(r.market, r.asOfMs, world, readings, tentative, saved.takeLast(SHOWN), input.last?.close, SignalLedger.trackOf(history), (System.nanoTime() - start) / 1_000_000, judgement, replayOrDemo = !r.live || r.series.isSynthetic)
         shown = reading
         publish(reading)
     }

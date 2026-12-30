@@ -112,7 +112,13 @@ object ReadingMarks {
         fun source(engine: EngineId, at: Long) = r.evidence.values.firstOrNull { it.engine == engine && it.eventMs == at }?.id
         val sweeps = r.readings.of(SweepEngine)?.events.orEmpty().sortedBy { it.knownMs }.takeLast(EVENTS).map { ReadingMark.Spot(MarkRole.SWEEP, it.atMs, it.extreme, it.side, 0.5, it.kind.label, source(SweepEngine.id, it.atMs)) }
         val held = r.readings.of(AbsorptionEngine)?.candidates.orEmpty().filter { it.price != null }.takeLast(EVENTS).map { ReadingMark.Spot(MarkRole.ABSORPTION, it.fromMs, it.price!!, it.side, 0.5, "${it.kind.label}?", source(AbsorptionEngine.id, it.fromMs)) }
-        return sweeps + held
+        // A neutral confirmation ring belongs to the first knowable time. Never backdate it to the pivot.
+        val reviews = if (!r.replayOrDemo) emptyList() else r.readings.of(SweepEngine)?.reviews.orEmpty()
+            .filter { it.eligibleMs != null && it.eligibleMs!! <= r.asOfMs }
+            .distinctBy { it.eligibleMs to it.confirmPrice }.sortedBy { it.eligibleMs }.takeLast(EVENTS)
+            .map { ReadingMark.Spot(MarkRole.EVIDENCE, it.eligibleMs!!, it.confirmPrice!!, Direction.NEUTRAL, 0.5,
+                "Sweep confirmation study", source(SweepEngine.id, it.key.eventMs)) }
+        return sweeps + held + reviews
     }
 
     /** The clearest evidence of each family that has a price. */
