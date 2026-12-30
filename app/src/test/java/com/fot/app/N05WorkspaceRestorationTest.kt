@@ -264,6 +264,6 @@ class N05LayoutMenuExpandedTest {
         rule.onNodeWithTag("layout_menu_reset").performClick()
         rule.onNodeWithTag("layout_reset_confirm_confirm").performClick()
         rule.waitForIdle()
-        assertEquals("reset opens the first section", "research/discovery", rule.runOnIdle { ShellTestSupport.shown(nav) })
+        assertEquals("reset opens the first section", "research/autopilot", rule.runOnIdle { ShellTestSupport.shown(nav) })
     }
 }

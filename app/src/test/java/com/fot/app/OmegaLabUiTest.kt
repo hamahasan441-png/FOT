@@ -45,6 +45,11 @@ class OmegaLabUiTest {
 
     private fun controller(dir: File) = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true)
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
+    /** Opens one of the five parts of the Lab and then a section of it. */
+    private fun section(name: String) {
+        click("lab_tab_" + when (name) { "now" -> 0; "claims", "queue" -> 1; "engines" -> 3; "evidence", "learning", "resources" -> 4; else -> 2 })
+        if (name != "now" && name != "engines") click("lab_part_$name")
+    }
     private fun waitUntil(condition: () -> Boolean) = rule.waitUntil(timeoutMillis = 90_000) { mainTurn(); condition() }
     private fun show(c: AutonomousController) {
         c.selectDestination(QuantDestination.DISCOVERY)
@@ -78,9 +83,9 @@ class OmegaLabUiTest {
         assertEquals(before, c.terminal.state)
         assertEquals(calls, c.research.chartCalls)
         assertTrue(c.labTerminal.datasetFor()!!.series.candles.none { it.openTimeEpochMs >= m.data!!.holdoutFromMs })
-        click("lab_tab_3")
+        section("strategies")
         rule.onNodeWithTag("lab_level_choices").assertExists()
-        click("lab_tab_4")
+        section("windows")
         rule.onNodeWithTag("lab_level_windows").assertExists()
         click("lab_window_compare")
         rule.onNodeWithTag("lab_level_compare").assertExists()
@@ -117,7 +122,7 @@ class OmegaLabUiTest {
         assertTrue(m.tournament)
         assertEquals(200, m.budget.searchTrials)
         assertEquals(0, m.budget.aiProposals)
-        click("lab_tab_3")
+        section("strategies")
         waitUntil { rule.onAllNodesWithTag("lab_tournament").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("tournament_review").assertExists()
         rule.onNodeWithTag("tournament_memory").assertExists()
@@ -173,29 +178,29 @@ class OmegaLabUiTest {
         assertTrue(rule.onNodeWithTag("lab_chart").fetchSemanticsNode().size.height < chartHeight)
         click("lab_metric_compare")
         rule.onNodeWithTag("lab_section_compare").assertExists()
-        click("lab_tab_4")
+        section("windows")
         rule.onNodeWithTag("lab_data_split").assertExists()
-        click("lab_tab_0")
+        section("now")
         click("lab_lessons")
         rule.onNodeWithTag("lab_section_learning").assertExists()
         // Every section shows what the mission stored.
         assertTrue("the search ran", m.searches.isNotEmpty() && m.searches.sumOf { it.trials } in 1..200)
-        click("lab_tab_1"); rule.onNodeWithTag("lab_section_queue").assertExists()
-        click("lab_tab_2"); waitUntil { rule.onAllNodes(hasText("claims. Each one names", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        section("queue"); rule.onNodeWithTag("lab_section_queue").assertExists()
+        section("claims"); waitUntil { rule.onAllNodes(hasText("claims. Each one names", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("lab_claim_goal").assertExists()
         click("lab_claim_goal")
         rule.onNode(hasText("False when:", substring = true)).assertExists()
-        click("lab_tab_3"); waitUntil { rule.onAllNodes(hasText("Best of each kind")).fetchSemanticsNodes().isNotEmpty() }
+        section("strategies"); waitUntil { rule.onAllNodes(hasText("Best of each kind")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("lab_trial").assertExists()
-        click("lab_tab_5"); rule.onNode(hasText("Frozen before the first study", substring = true)).assertExists()
+        section("compare"); rule.onNode(hasText("Frozen before the first study", substring = true)).assertExists()
         rule.onNodeWithTag("lab_final_comparison").assertExists()
-        click("lab_tab_6"); rule.onNodeWithTag("lab_section_rejected").assertExists()
+        section("rejected"); rule.onNodeWithTag("lab_section_rejected").assertExists()
         // The section reads the saved tries again when it opens, so its list comes a moment later.
         m.candidates.filter { it.verdict == "REJECTED" }.forEach { waitUntil { rule.onAllNodesWithTag("lab_rejected_rule-${it.number}").fetchSemanticsNodes().isNotEmpty() } }
-        click("lab_tab_9")
+        section("learning")
         rule.onNodeWithTag("lab_section_learning").assertExists()
         rule.onNode(hasText("Development rules")).assertExists()
-        click("lab_tab_8"); waitUntil { rule.onAllNodes(hasText("Last checkpoint")).fetchSemanticsNodes().isNotEmpty() }
+        section("resources"); waitUntil { rule.onAllNodes(hasText("Last checkpoint")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(hasText("Strategies tried")).assertExists()
 
         // The panel can leave the whole height to the chart, and leaving the Lab keeps the mission.
@@ -242,7 +247,7 @@ class OmegaLabUiTest {
         assertEquals(500, m.budget.timing!!.validation)
         assertEquals(300, m.budget.timing!!.test)
         rule.onNodeWithTag("lab_queued").assertExists()
-        click("lab_tab_4")
+        section("windows")
         rule.onNodeWithTag("lab_custom_timing").assertExists()
         click("lab_cancel")
         rule.onNodeWithTag("lab_cancel_dialog_confirm").performSemanticsAction(SemanticsActions.OnClick)

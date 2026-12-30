@@ -69,7 +69,9 @@ import com.fot.core.designsystem.theme.FotTheme
 import com.fot.core.fixtures.SyntheticFixtures
 import com.fot.core.model.Instrument
 import com.fot.core.model.Timeframe
+import com.fot.feature.autonomous.AutopilotStrip
 import com.fot.feature.autonomous.PhoneModelKeepsScreenOn
+import com.fot.feature.autonomous.autopilotLine
 import com.fot.feature.autonomous.directConnection
 import com.fot.feature.autonomous.MasterAiContent
 import com.fot.feature.autonomous.OmegaLabScreen
@@ -469,6 +471,7 @@ fun FotApp(
                                                 onOpenTemplates = { openRoute("chart-templates") },
                                                 onOpenTerminalWorkspaces = { openRoute("institutional-terminal") },
                                                 onOpenLab = { openRoute(FotDestinations.LAB_ROUTE) },
+                                                onOpenMasterAi = openMasterAi,
                                             )
                                         }
                                     }
@@ -506,7 +509,8 @@ fun FotApp(
                             if (aiOpen) MasterAiSheet(aiTall, { aiTall = it }, onClose = { aiOpen = false }) {
                                 MasterAiContent(autonomousController, onOpenChart = { aiTall = false; goTerminal() },
                                     // On a phone the sheet lies on the lower part of the chart, where the mark can be.
-                                    onShowPlace = { aiTall = false; if (windowClass.isCompact) aiOpen = false; goTerminal() }, onSection = { aiOpen = false; openSection(it) })
+                                    onShowPlace = { aiTall = false; if (windowClass.isCompact) aiOpen = false; goTerminal() }, onSection = { aiOpen = false; openSection(it) },
+                                    onOpenLab = { aiOpen = false; openRoute(FotDestinations.LAB_ROUTE) })
                             }
                         }
                     }
@@ -535,7 +539,9 @@ fun FotApp(
                 autonomousController.backups?.let { backups ->
                     backups.notice?.let { notice -> LaunchedEffect(notice) { toasts.show(notice, FotTone.INFO); backups.noticeShown() } }
                 }
-                if (!fullChart) ShellStatusBar(source = shellStatus, compact = !showRail, onRisk = { openRoute("risk") })
+                // One line of text, so the chart keeps its height. A wide screen shows it in the status bar.
+                if (!fullChart) AutopilotStrip(autonomousController, show = !showRail && currentRoute == TERMINAL_ROUTE)
+                if (!fullChart) ShellStatusBar(source = shellStatus, compact = !showRail, onRisk = { openRoute("risk") }, jobs = { autopilotLine(autonomousController) })
                 if (!showRail && !fullChart) {
                     FotGroupBottomBar(items = FotNavGroups.items, selected = shownGroup, onSelect = navigateGroup, onSpeak = speak)
                 }
@@ -604,7 +610,7 @@ private fun ShellTopBar(
 }
 
 @Composable
-private fun ShellStatusBar(source: ShellStatusSource, compact: Boolean, onRisk: () -> Unit) {
+private fun ShellStatusBar(source: ShellStatusSource, compact: Boolean, onRisk: () -> Unit, jobs: () -> String? = { null }) {
     val status = source.status.value
     FotGlobalStatusBar(
         dataText = ShellStatusText.data(status),
@@ -612,7 +618,7 @@ private fun ShellStatusBar(source: ShellStatusSource, compact: Boolean, onRisk: 
         riskText = ShellStatusText.risk(status),
         riskTone = ShellPresentation.risk(status.riskState).tone,
         paperText = ShellStatusText.paper(status),
-        jobsText = ShellStatusText.jobs(status),
+        jobsText = jobs() ?: ShellStatusText.jobs(status),
         onRisk = onRisk,
         compact = compact,
         modeText = source.mode,

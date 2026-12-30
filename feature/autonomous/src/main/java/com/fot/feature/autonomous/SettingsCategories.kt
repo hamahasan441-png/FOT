@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,6 +25,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.fot.core.designsystem.components.FotBulletList
+import com.fot.core.designsystem.components.FotButton
+import com.fot.core.designsystem.components.FotButtonSize
 import com.fot.core.designsystem.components.FotButtonVariant
 import com.fot.core.designsystem.components.FotHairline
 import com.fot.core.designsystem.components.FotKeyValueRow
@@ -32,6 +35,8 @@ import com.fot.core.designsystem.components.FotPanelStyle
 import com.fot.core.designsystem.components.FotText
 import com.fot.core.designsystem.theme.FotSpacing
 import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.p23.omega.found.FoundStage
+import com.fot.core.p23.qx.campaign.CampaignState
 
 /** The categories of the Settings panel. A category exists only when every control in it has an effect. */
 enum class SettingsCategory(val label: String, val tag: String, val about: String) {
@@ -59,6 +64,7 @@ fun QuantSettingsSections(
     val run = runner.run
     controller.message?.let { Text(it, color = FotTheme.tokens.colors.textSecondary, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("quant_message")) }
     if (runner.busy) Text("Working…", color = FotTheme.tokens.colors.warning, style = FotTheme.tokens.type.caption, modifier = Modifier.testTag("quant_busy"))
+    StopAll(controller)
     SettingsCategory.entries.forEach { category ->
         if (category == SettingsCategory.CHART && chart == null) return@forEach
         Category(category, category in startOpen) {
@@ -73,6 +79,30 @@ fun QuantSettingsSections(
                 SettingsCategory.STORAGE -> { controller.backups?.let { BackupSection(it) }; StorageSection(controller); QuotesSection(controller); StoresSection(controller); IntegritySection(controller) }
                 SettingsCategory.ABOUT -> { DiagnosticsSection(controller); StatusSection(controller) }
             }
+        }
+    }
+}
+
+/** What works by itself now, and one tap that ends all of it. */
+@Composable
+private fun StopAll(controller: AutonomousController) {
+    val t = FotTheme.tokens
+    val campaigns = controller.campaigns
+    LaunchedEffect(controller.revision) { campaigns.load(); controller.researcher.load() }
+    val view = campaigns.view
+    val works = listOfNotNull(
+        // A campaign that the owner paused rests until the owner lets it go on.
+        view?.active?.takeIf { it.state != CampaignState.PAUSED }?.let { "Autopilot: ${it.state.label.lowercase()}" },
+        "Found engines: compared with new prices".takeIf { view?.watching == true && view.engines.any { it.stage == FoundStage.SILENT || it.stage == FoundStage.YOUR_WORD || it.stage == FoundStage.VOICE } },
+        "Researcher: on".takeIf { controller.researcher.view?.state?.on == true },
+        "Research mission: running".takeIf { controller.missionActive },
+        "Paper desk: on".takeIf { controller.desk.runs },
+    )
+    FotPanelSection(title = if (works.isEmpty()) "Nothing works by itself" else "FOT works by itself", style = FotPanelStyle.CARD, testTag = "stop_all_card") {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(t.space.space3)) {
+            FotText(if (works.isEmpty()) controller.desk.message ?: "Nothing begins before you start it." else "${works.joinToString(". ")}. One tap ends all research and paper trading.",
+                Modifier.weight(1f).testTag("stop_all_works"), t.colors.textSecondary, t.type.caption)
+            FotButton("Stop all", onClick = controller.desk::stopEverything, variant = FotButtonVariant.DESTRUCTIVE, size = FotButtonSize.SMALL, testTag = "stop_all")
         }
     }
 }

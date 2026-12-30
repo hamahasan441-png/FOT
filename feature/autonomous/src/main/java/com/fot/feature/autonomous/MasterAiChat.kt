@@ -63,6 +63,8 @@ class AiConnection(
     val mission: MissionModel,
     /** The price of a task with tools: model, number of requests, limit of all costs in USD. */
     val agent: (String, Int, String) -> AgentPrice = { _, _, _ -> AgentPrice.None("This connection has no tools.") },
+    /** What all requests of this phone were booked with so far, or null when the record cannot be read. */
+    val spent: () -> BigDecimal? = { null },
 )
 
 /** Where the key of a provider is kept. */
@@ -108,6 +110,7 @@ fun directConnection(context: Context, controller: AutonomousController): AiConn
                 }
             }
         },
+        spent = { qxBudgetLedger(app).total() },
     )
 }
 

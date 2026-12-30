@@ -44,7 +44,7 @@ class FotShellTest {
     @Test
     fun breadcrumbsOnlyForPagesOutsideTheSections() {
         assertEquals(listOf("Research", "Strategy Builder"), FotNavGroups.breadcrumbs("strategy-builder").map { it.label })
-        assertEquals("research/discovery", FotNavGroups.breadcrumbs("strategy-builder").first().route)
+        assertEquals("research/autopilot", FotNavGroups.breadcrumbs("strategy-builder").first().route)
         assertEquals(null, FotNavGroups.breadcrumbs("strategy-builder").last().route)
         for (route in listOf("terminal", "research/backtest_lab", "memory/knowledge", "settings", "nowhere")) assertTrue(route, FotNavGroups.breadcrumbs(route).isEmpty())
     }

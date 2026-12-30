@@ -82,6 +82,7 @@ import com.fot.core.p23.qx.mission.MissionState
 import com.fot.core.p23.qx.mission.MissionStore
 import com.fot.core.p23.qx.mission.MissionTurn
 import com.fot.core.p23.qx.mission.ResearchMission
+import com.fot.core.p23.qx.mission.ofCampaign
 import com.fot.core.p23.omega.director.MissionDirector
 import com.fot.core.p23.marketdata.catalog.ChartDataset
 import com.fot.core.p23.marketdata.catalog.ChartDatasets
@@ -152,6 +153,7 @@ import java.util.Locale
  * with Master AI is a sheet over every screen. Each section resolves to its catalog entry through [destination].
  */
 enum class QuantDestination(val label: String, val tag: String, val hub: DestinationGroup, /** What it holds, in the list of sections. */ val about: String) {
+    AUTOPILOT("Autopilot", "autopilot", DestinationGroup.RESEARCH, "Your idea, what FOT does with it by itself, and the engines that it found"),
     DISCOVERY("Discovery", "discovery", DestinationGroup.RESEARCH, "Research missions, pattern studies, scans and frozen plans"),
     BACKTEST_LAB("Backtest Lab", "backtest_lab", DestinationGroup.RESEARCH, "Backtest, comparison and walk-forward"),
     STRATEGY_LAB("Strategy Lab", "strategy_lab", DestinationGroup.RESEARCH, "Versions of rules, promotion gates and your approval"),
@@ -663,6 +665,10 @@ class AutonomousController(
         terminal.readings.context = ::readingContext
         terminal.readings.trades = trades
         terminal.readings.reader.judge = facade.exams::judge
+        // Asked on the thread of the reader. The list is read from the storage once.
+        val speakers = com.fot.core.p23.omega.found.FoundSpeakers { foundEngines?.all().orEmpty() }
+        terminal.readings.reader.found = speakers::of
+        facade.toolBackend.found = speakers::of
         terminal.readings.costsPct = { price -> com.fot.core.p23.omega.exam.ExamDesk.roundTripPct(chartCosts(), price) }
         terminal.readings.costLimitPct = { orders.view?.limits?.costOfRiskPct }
         // Tools run on their own thread; this must not take the lock of the controller.
@@ -721,7 +727,7 @@ class AutonomousController(
         private set
 
     /** The section that was open last, so that Research opens where it was left. */
-    var lastSection: QuantDestination = QuantDestination.DISCOVERY
+    var lastSection: QuantDestination = QuantDestination.AUTOPILOT
         private set
     var selectedTemplateId: String by mutableStateOf(terminal.state.templateId)
         private set
@@ -963,19 +969,38 @@ class AutonomousController(
             versionStore, plans, qxBridge, experimentStore, missionStore, p23Facade.memoryStore, catalog, forwardTests, errorBudget, terminal::realNowMs)
     }
 
-    /** Researches at night without being asked. Off until the owner switches it on. */
-    val researcher: ResearcherController by lazy {
+    /** Engines that FOT made from rules that passed every test. Nobody hears one before the owner gives it a voice. */
+    private val foundEngines by lazy {
+        val catalog = datasetCatalog
+        val plans = qxPlanStore
+        if (!persist || catalog == null || plans == null) null else com.fot.core.p23.omega.found.FoundEngines(File(dir, "found-engines.json"), silentLooks, plans,
+            { com.fot.core.p23.v4.protocol.ResearchProtocol.experiment(experimentStore, it)?.verdict }, catalog, { errorBudget }, terminal::realNowMs)
+    }
+    private val researcherCore by lazy {
         val runner = missionRunner
         val made = evolution
-        ResearcherController(this, if (runner == null || made == null) null else com.fot.core.p23.qx.researcher.Researcher(
-            File(dir, "researcher.json"), missionStore, runner, datasetCatalog!!, com.fot.core.p23.qx.mission.EarlierResearch(qxPlanStore!!, experimentStore, missionStore), versionStore, made, forwardTests::all, qxTrials),
-            File(dir.parentFile, "researcher-download"), archiveTransport)
+        if (runner == null || made == null) null else com.fot.core.p23.qx.researcher.Researcher(
+            File(dir, "researcher.json"), missionStore, runner, datasetCatalog!!, com.fot.core.p23.qx.mission.EarlierResearch(qxPlanStore!!, experimentStore, missionStore), versionStore, made, forwardTests::all, qxTrials,
+            keeps = { symbol, timeframe -> foundEngines?.keepsFrom(symbol, timeframe) })
+    }
+    /** Researches at night without being asked. Off until the owner switches it on. */
+    val researcher: ResearcherController by lazy { ResearcherController(this, researcherCore, File(dir.parentFile, "researcher-download"), archiveTransport) }
+    /** Ideas of the owner that FOT works on by itself, inside of one permission. */
+    val campaigns: CampaignController by lazy {
+        val made = lazy {
+            val runner = missionRunner
+            val prices = researcherCore
+            val engines = foundEngines
+            if (runner == null || prices == null || engines == null) null else com.fot.core.p23.qx.campaign.Campaigns(File(dir, "campaigns.json"), missionStore, runner, datasetCatalog!!, engines, prices, terminal::realNowMs)
+        }
+        CampaignController(this, missionRunner != null && evolution != null, made, lazy { foundEngines }, lazy { researcherCore })
     }
     private val forwardTests by lazy { com.fot.core.p23.qx.evolution.forwardTests(File(dir, "forward-tests")) }
+    private val silentLooks by lazy { com.fot.core.p23.omega.found.silentLooks(File(dir, "found-looks")) }
     private val levelModelTests by lazy { com.fot.core.p23.qx.evolution.levelModelTests(File(dir, "level-models")) }
 
     /** What all tests on new bars together may still get wrong. */
-    private val errorBudget by lazy { com.fot.core.p23.qx.evolution.ErrorLedger(forwardTests::all, levelModelTests::all) }
+    private val errorBudget by lazy { com.fot.core.p23.qx.evolution.ErrorLedger(forwardTests::all, levelModelTests::all, silentLooks::all) }
 
     private val levelModels: com.fot.core.p23.qx.evolution.LevelModels? by lazy {
         val catalog = datasetCatalog
@@ -1631,8 +1656,11 @@ class AutonomousController(
     /** True while a mission that FOT chose itself works or waits. */
     internal val researcherMission: Boolean get() = (missionNow.ifEmpty { null } ?: missionWaits.get())?.let(missionStore::load)?.question != null
 
-    /** A mission that FOT chose follows the switch of the researcher for the charger as well. */
-    private fun charger(m: ResearchMission?): String? = if (m?.question != null) researcher.needsCharger() else null
+    /** True while a mission of a campaign works or waits. */
+    internal val campaignMission: Boolean get() = (missionNow.ifEmpty { null } ?: missionWaits.get())?.let(missionStore::load)?.ofCampaign == true
+
+    /** A mission that FOT chose follows the rule for the charger of the researcher or of its campaign as well. */
+    private fun charger(m: ResearchMission?): String? = if (m?.question != null) researcher.needsCharger(m.ofCampaign) else null
 
     private fun goOnWhenThePhoneIsReady(id: String) {
         val m = missionStore.load(id)
@@ -1670,6 +1698,8 @@ class AutonomousController(
     /** The mission stops at the next safe point and goes on only when the owner says so. Until then the queue rests as well. */
     fun pauseMission() {
         power.holdQueue(true)
+        // Its campaign would begin the test again in the same night.
+        if (campaignMission) return campaigns.pauseActive()
         stopMission()
     }
 

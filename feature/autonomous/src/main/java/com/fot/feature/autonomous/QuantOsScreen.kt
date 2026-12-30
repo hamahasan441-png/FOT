@@ -90,6 +90,8 @@ fun QuantOsScreen(
     onOpenTerminalWorkspaces: (() -> Unit)? = null,
     /** Opens the mission on the whole screen. */
     onOpenLab: () -> Unit = {},
+    /** Opens the conversation with Master AI, where an idea is written and a report is read. */
+    onOpenMasterAi: () -> Unit = {},
 ) {
     val colors = FotTheme.tokens.colors
     val space = FotTheme.tokens.space
@@ -130,7 +132,9 @@ fun QuantOsScreen(
                 QuantDestination.AI_INTELLIGENCE -> AiIntelligenceDestination(controller, runAction)
                 QuantDestination.SPECIALISTS -> SpecialistsDestination(controller)
                 QuantDestination.RISK -> RiskDestination(controller)
-                QuantDestination.DISCOVERY -> DiscoveryDestination(controller, runAction, onOpenChart, onOpenLab)
+                QuantDestination.AUTOPILOT -> AutopilotDestination(controller, onSelectSection, onOpenMasterAi, onOpenLab)
+                // From here the Lab shows the mission of the owner, not the campaign.
+                QuantDestination.DISCOVERY -> DiscoveryDestination(controller, runAction, onOpenChart) { controller.campaigns.showMission(); onOpenLab() }
                 QuantDestination.BACKTEST_LAB -> BacktestLabDestination(controller, runAction)
                 QuantDestination.STRATEGY_LAB -> {
                     StrategyLabDestination(controller, runAction)
@@ -193,9 +197,16 @@ private fun SectionList(current: QuantDestination, modifier: Modifier, onSelect:
  * owner sees the work while the task runs.
  */
 @Composable
-fun MasterAiContent(controller: AutonomousController, onOpenChart: () -> Unit = {}, onShowPlace: () -> Unit = onOpenChart, onSection: (QuantDestination) -> Unit = {}) {
-    MasterAiPanel(controller, onOpenChart, onShowPlace, onSection)
-    ExamPanel(controller.chat)
+fun MasterAiContent(controller: AutonomousController, onOpenChart: () -> Unit = {}, onShowPlace: () -> Unit = onOpenChart, onSection: (QuantDestination) -> Unit = {}, onOpenLab: () -> Unit = {}) {
+    when (controller.campaigns.page) {
+        AutopilotPage.IDEA -> IdeaPage(controller, onOpenLab)
+        AutopilotPage.REPORT -> ReportPage(controller, onOpenLab)
+        null -> {
+            AutopilotEntry(controller, onOpenLab)
+            MasterAiPanel(controller, onOpenChart, onShowPlace, onSection)
+            ExamPanel(controller.chat)
+        }
+    }
 }
 
 /** What the shared chart shows, because every section works on it. */

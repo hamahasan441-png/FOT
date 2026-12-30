@@ -93,6 +93,7 @@ internal fun MasterAiPanel(controller: AutonomousController, onOpenChart: () -> 
             QuantActionRow {
                 FotButton("Send", onClick = { ask(text) }, enabled = text.isNotBlank() && !chat.busy, size = FotButtonSize.SMALL, testTag = "chat_send")
                 FotButton("Speak", onClick = listen, enabled = !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_speak")
+                if (controller.campaigns.missing == null) FotButton("Test it as an idea", onClick = { controller.campaigns.newIdea(text); text = ""; spoken = false }, enabled = text.isNotBlank() && !chat.busy, variant = FotButtonVariant.SECONDARY, size = FotButtonSize.SMALL, testTag = "chat_idea")
                 if (spoken) FotButton("Discard", onClick = { text = ""; spoken = false }, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_discard")
                 if (speaker.speaking) FotButton("Stop reading", onClick = speaker::stop, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_stop_reading")
                 if (chat.messages.isNotEmpty()) FotButton("Clear", onClick = chat::clear, enabled = !chat.busy, variant = FotButtonVariant.GHOST, size = FotButtonSize.SMALL, testTag = "chat_clear")

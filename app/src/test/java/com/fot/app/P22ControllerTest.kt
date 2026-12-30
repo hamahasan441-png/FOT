@@ -48,7 +48,7 @@ class P22ControllerTest {
         val (terminal, c) = pair(persist = false)
         assertEquals(QuantDestination.AI_INTELLIGENCE, c.destination)
         terminal.updateActivePane(instrumentId = "XAUUSD", timeframeLabel = "4H")
-        assertEquals("Research opens on its first section", QuantDestination.DISCOVERY, c.lastSection)
+        assertEquals("Research opens on its first section", QuantDestination.AUTOPILOT, c.lastSection)
 
         c.selectDestination(QuantDestination.BACKTEST_LAB)
         assertEquals(QuantDestination.BACKTEST_LAB, c.destination)
