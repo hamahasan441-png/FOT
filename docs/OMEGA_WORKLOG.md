@@ -997,3 +997,27 @@ spoken description, chart tag and keyboard focus to the pane that owns the
 layers. Keep drawings, gestures and layer-specific accessibility actions intact.
 ReadingUiTest now checks this hierarchy. Repeat both Pixel 6 journeys and check
 the new build and keyboard navigation before reporting device success.
+
+## 2026-12-30 • Android verification of `1c53ad815a6e5a065a3dc782e04e40caa75958f0`
+
+- [Push CI](https://github.com/hamahasan441-png/FOT/actions/runs/52711779999/job/163135556601)
+  passed. The published app, core and gateway XML contains 2,569 tests, including
+  2,558 passes and 11 skips. Feature module XML is outside this artifact. All 433
+  app cases passed, including the parent chart assertion and keyboard navigation.
+  OSV checked 161 release libraries and reported zero known problems.
+  Hosted lint reported zero errors and 53 warnings. Two more OldTargetApi
+  warnings than on the local SDK come from app and spike/chartbench.
+- [QX](https://github.com/hamahasan441-png/FOT/actions/runs/52711785186/job/163135580518)
+  passed again with all eight instrumentation invocations. Airplane-mode level
+  research completed with the same four verified fold records and no provider.
+- [Five benchmark journeys](https://github.com/hamahasan441-png/FOT/actions/runs/52711780545/job/163135566457)
+  and [the profile generator](https://github.com/hamahasan441-png/FOT/actions/runs/52711780545/job/163135566460)
+  passed on isolated API 35 emulators. Both artifact hashes and instrumentation
+  XML sets were checked. See [measurements and limitations](OMEGA_DELIVERY_CKB.md).
+  Five report-only thresholds were exceeded. Perfetto v60 found one dropped
+  MainActivity frame and 4,615 late presentations across the 50 full traces.
+  These runs do not establish physical-device performance.
+- Next verify the signed upgrade on the owner's test phone, measure TalkBack,
+  voice, thermal and battery behavior, and use only licensed market data with
+  documented exposure. Keep the synthetic result separate. The [detailed
+  plan](OMEGA_PLAN_CKB.md) records the remaining gates and rollback checks.
