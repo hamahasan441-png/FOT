@@ -1,5 +1,6 @@
 package com.fot.core.p23.marketdata
 
+import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Candle
 import com.fot.core.model.Timeframe
@@ -13,7 +14,14 @@ import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
 import com.fot.core.p23.marketdata.catalog.ImportResult
 import com.fot.core.p23.marketdata.quotes.QuoteArchive
+import com.fot.core.p23.marketdata.quotes.QuoteManifest
 import com.fot.core.p23.marketdata.quotes.QuoteSave
+import com.fot.core.p23.qx.mission.levels.Decision
+import com.fot.core.p23.qx.mission.levels.LevelFeed
+import com.fot.core.p23.qx.mission.levels.LevelReplay
+import com.fot.core.p23.qx.mission.levels.LevelRequest
+import com.fot.core.p23.qx.mission.levels.UtcRange
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -95,6 +103,103 @@ class DatasetFileImporterTest {
         val csv = "timestamp,open,high,low,close\n${at("2024-01-03T00:00:00Z")},1,2,1,1.5".toByteArray()
         withQuotes.import(csv.inputStream(), request("EURUSD", Timeframe.H1), csv.size.toLong())
         assertEquals(null, withQuotes.savedQuotes)
+    }
+
+    /** Synthetic BI5 in the provider's actual LZMA record format. The final minute belongs to the next range. */
+    @Test fun compressedM1AndM5AgreeAndOrdersUseTheFirstEligibleTick() {
+        val records = listOf(
+            0 to 1_998_000, 59_999 to 1_998_100, 60_000 to 1_999_000, 120_000 to 1_997_000,
+            180_000 to 2_000_000, 240_000 to 1_999_000, 299_999 to 1_999_500,
+            300_000 to 2_002_000, 300_249 to 2_001_000,
+            300_250 to 2_000_000, 300_250 to 1_998_800,
+            300_251 to 2_000_000, 300_251 to 2_001_200,
+            360_000 to 2_000_400, 420_000 to 2_000_300, 480_000 to 2_000_200,
+            540_000 to 2_000_500, 600_000 to 2_900_000,
+        )
+        val bytes = zip("XAUUSD/2024/00/31/13h_ticks.bi5" to ticks(*records.map { (ms, bid) ->
+            Triple(ms, bid + 200, bid)
+        }.toTypedArray()))
+        val archive = QuoteArchive(temp.newFolder("quotes"))
+        val reader = DatasetFileImporter(catalog, work, quotes = archive)
+        fun ingest(timeframe: Timeframe): DatasetManifest {
+            val r = request(timeframe = timeframe).copy(isSynthetic = true, volumeSemantics = DatasetVolumeSemantics.TICK_COUNT)
+            return (reader.import(bytes.inputStream(), r, bytes.size.toLong()) as ImportResult.Success).manifest
+        }
+        val hour = at("2024-01-31T13:00:00Z")
+        val m1 = bars(ingest(Timeframe.M1))
+        val m5 = ingest(Timeframe.M5)
+        val saved = reader.savedQuotes as QuoteSave.Saved
+        assertEquals(0 to 1, saved.newDays to saved.keptDays)
+        assertEquals(1_000, saved.manifest.scale)
+        // ThanosAi 03fedd5, providers parser 11.1. Reference UTC seconds become FOT milliseconds.
+        val opens = listOf(1998.0, 1999.0, 1997.0, 2000.0, 1999.0, 2002.0, 2000.4, 2000.3, 2000.2, 2000.5, 2900.0)
+        val expected = opens.mapIndexed { i, p ->
+            val t = (1_706_706_000L + i * 60) * 1_000L
+            when (i) {
+                0 -> Candle(t, p, 1998.1, p, 1998.1, 2.0)
+                4 -> Candle(t, p, 1999.5, p, 1999.5, 2.0)
+                5 -> Candle(t, p, p, 1998.8, 2001.2, 6.0)
+                else -> Candle(t, p, p, p, p, 1.0)
+            }
+        }
+        assertEquals(expected, m1)
+        val joined = m1.chunked(5).map { group ->
+            Candle(group.first().openTimeEpochMs, group.first().open, group.maxOf { it.high },
+                group.minOf { it.low }, group.last().close, group.sumOf { it.volume })
+        }
+        assertEquals(joined, bars(m5))
+        val range = UtcRange(hour, hour + 600_000L)
+        val settings = LevelRequest(
+            costs = ExecutionCosts(tickSize = 0.001, slippagePct = 0.0, commissionPerUnit = 0.01),
+            cashRisk = 10.0, latencyMs = 250, exploratory = true,
+        )
+        fun feed(d: DatasetManifest = m5, input: QuoteArchive = archive, r: LevelRequest = settings) =
+            LevelFeed(catalog, d, r, input) {}
+        val loaded = feed().load(range, 2)
+        assertEquals(17L, loaded.quotes)
+        assertEquals(2, loaded.bars.size)
+        for ((i, bar) in loaded.bars.withIndex()) {
+            val b = joined[i]
+            assertEquals(b.openTimeEpochMs, bar.openTimeEpochMs)
+            assertEquals(b.open + 0.1, bar.open, 1e-10)
+            assertEquals(b.high + 0.1, bar.high, 1e-10)
+            assertEquals(b.low + 0.1, bar.low, 1e-10)
+            assertEquals(b.close + 0.1, bar.close, 1e-10)
+            assertEquals(b.volume, bar.volume, 0.0)
+        }
+        val decision = hour + 300_000
+        val jobs = listOf(1, -1).map { side ->
+            LevelReplay(settings, listOf(Decision("decision", decision, side, 1.0)), range, extraDelay = if (side > 0) 0 else 1)
+        }
+        for (result in feed().execute(loaded.bars, range, jobs)) {
+            val t = result.trades.single()
+            assertFalse(result.incomplete)
+            assertEquals("stop", t.reason)
+            assertEquals(decision + if (t.direction > 0) 250 else 251, t.entryMs)
+            assertEquals("The second quote with that timestamp stops the trade", t.entryMs, t.exitMs)
+            assertEquals(if (t.direction > 0) 2000.2 else 2000.0, t.entry, 1e-8)
+            assertEquals(if (t.direction > 0) 1998.8 else 2001.4, t.exit, 1e-8)
+            assertEquals(-12.0, t.gross, 1e-8)
+            assertEquals(2.0, t.spread, 1e-8)
+            assertEquals(0.20, t.fees, 1e-8)
+            assertEquals(-14.20, t.net, 1e-8)
+        }
+        assertThrows(IllegalArgumentException::class.java) { feed(m5.copy(source = "te_st")) }
+        assertThrows(IllegalArgumentException::class.java) { feed(m5.copy(licence = DatasetLicence.UNKNOWN)) }
+        assertThrows(IllegalArgumentException::class.java) { feed(r = settings.copy(costs = settings.costs.copy(tickSize = 0.01))) }
+        fun copyArchive(head: QuoteManifest): QuoteArchive = QuoteArchive(temp.newFolder()).also { other ->
+            other.open(head.copy(chunks = emptyList())).use { w ->
+                w.covers(hour)
+                archive.read(saved.manifest, range.from, range.until) { q -> q.atMs == decision + 249 || w.add(q) }
+                assertTrue(w.finish() is QuoteSave.Saved)
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) { feed(input = copyArchive(saved.manifest.copy(sourceSha256 = emptySet()))) }
+        assertThrows(IllegalArgumentException::class.java) { feed(input = copyArchive(saved.manifest.copy(scale = 100))) }
+        // Removing the interior quote changes none of the bid OHLC values.
+        val partial = feed(input = copyArchive(saved.manifest))
+        val failure = assertThrows(IllegalArgumentException::class.java) { partial.load(range, 2) }
+        assertTrue(failure.message.orEmpty().contains("quote count"))
     }
 
     @Test fun quotesBesideTheBarsOfACsvGiveTheSpread() {

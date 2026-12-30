@@ -50,6 +50,13 @@ internal class Bi5File(val file: File, val name: String, val symbol: String, val
  * [CsvDatasetImporter], which does every further check. One file at a time is unpacked in memory.
  */
 internal object Bi5Bars {
+    internal fun scaleFor(instrument: String): Int? {
+        val wanted = instrument.uppercase().filter { it.isLetterOrDigit() }
+        return PRICE_SCALE[wanted] ?: PRICE_SCALE.filterKeys { symbol ->
+            CLASS_MARKS.any { symbol.startsWith(wanted + it) }
+        }.values.distinct().singleOrNull()
+    }
+
     sealed interface Outcome {
         class Written(val volume: DatasetVolumeSemantics, val averageSpread: Double?, val notes: List<String>) : Outcome
         class Refused(val code: String, val message: String) : Outcome
@@ -91,10 +98,11 @@ internal object Bi5Bars {
                 if (kind == Bi5Kind.TICK) {
                     val a = r.int(4)
                     val b = r.int(8)
-                    if (b <= 0L || a < b) invalid++
+                    quote.set(f.startMs + at, b, a, r.float(12), r.float(16))
+                    if (!quote.valid()) invalid++
                     else {
                         bars.add(f.startMs + at, b, b, b, b, 1.0)
-                        archive?.add(quote.set(f.startMs + at, b, a, r.float(12), r.float(16)))
+                        archive?.add(quote)
                         counted++
                         spreads += a - b
                     }
@@ -119,7 +127,7 @@ internal object Bi5Bars {
                 add("Built from ${files.size} BI5 file(s) with ${kind.label}, ${if (ask) "ask" else "bid"} prices.")
                 if (spread != null) add("The spread was ${spread.stripTrailingZeros().toPlainString()} on average over $counted quotes.")
                 if (all.size > files.size) add("${all.size - files.size} file(s) with ask prices were not used.")
-                if (invalid > 0) add("$invalid record(s) with an impossible price were left out.")
+                if (invalid > 0) add("$invalid record(s) with an impossible price or size were left out.")
                 if (still > 0) add("$still candle(s) without a quote were left out: the source fills them with the last price.")
                 if (bars.cut > 0) add("${bars.cut} bar(s) at the start or end were left out, because the files do not cover them whole.")
                 if (bars.missingHours > 0) add("Files for ${bars.missingHours} hour(s) outside the weekend are missing.")

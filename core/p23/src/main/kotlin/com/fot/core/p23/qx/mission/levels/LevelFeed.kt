@@ -2,15 +2,15 @@ package com.fot.core.p23.qx.mission.levels
 
 import com.fot.core.model.Candle
 import com.fot.core.p23.common.Hashing
+import com.fot.core.p23.marketdata.catalog.Bi5Bars
 import com.fot.core.p23.marketdata.catalog.DatasetManifest
+import com.fot.core.p23.marketdata.catalog.DatasetVolumeSemantics
 import com.fot.core.p23.marketdata.catalog.FileDatasetCatalog
 import com.fot.core.p23.marketdata.quotes.QuoteArchive
 import com.fot.core.p23.marketdata.quotes.QuoteManifest
 import com.fot.core.p23.qx.mission.levels.LevelRequest.Companion.BAR
 import java.nio.ByteBuffer
 import java.security.MessageDigest
-import kotlin.math.abs
-import kotlin.math.round
 
 internal data class LevelFeedBars(val bars: List<Candle>, val digest: String, val quotes: Long)
 
@@ -25,18 +25,25 @@ internal class LevelFeed(
             "Missing bid/ask archive for this exact feed. Import BI5 ticks with the M5 bars, or choose bar replay explicitly."
         }.also { q ->
             require(q.instrument == d.instrument.uppercase() && q.source == d.source && q.synthetic == d.isSynthetic &&
-                q.venue == d.venue && q.scale > 0 && q.chunks.isNotEmpty() &&
-                q.chunks.zipWithNext().all { (a, b) -> a.day < b.day && a.lastMs < b.firstMs }) {
+                q.venue == d.venue && q.licence == d.licence.name && q.scale == Bi5Bars.scaleFor(d.instrument) &&
+                d.qualityReport.provenance?.checksumSha256 in q.sourceSha256) {
                 "Quote provenance, scale or chronology does not match the selected source."
             }
-            val ratio = 1.0 / (q.scale * request.costs.tickSize)
-            require(ratio >= 1.0 - 1e-8 && abs(ratio - round(ratio)) <= 1e-8) { "Use the feed's price step of 1/${q.scale}, or a whole subdivision." }
+            q.ticksPerPoint(request.costs.tickSize.toBigDecimal())
         } else null
+
+    private fun selected(range: UtcRange, m: QuoteManifest) = m.chunks
+        .filter { it.firstMs < range.until && it.lastMs >= range.from }
+        .also { chunks ->
+            require(chunks.all { d.qualityReport.provenance?.checksumSha256 in m.verifiedSources(it) }) {
+                "This input file is unverified for one or more quote days. Reimport the same BI5 ZIP."
+            }
+        }
 
     /** A later archive append outside the mandate does not change it. Hash metadata only. */
     fun identity(range: UtcRange): String {
         val m = manifest ?: return ""
-        val use = m.chunks.filter { it.firstMs < range.until && it.lastMs >= range.from }
+        val use = selected(range, m)
         require(use.isNotEmpty()) { "No tick files cover these dates." }
         return Hashing.sha256("${m.instrument}/${m.source}/${m.venue}/${m.scale}/${m.synthetic}/" +
             use.joinToString("/") { "${it.day}-${it.quotes}-${it.sha256}" })
@@ -44,6 +51,7 @@ internal class LevelFeed(
 
     private inline fun ticks(range: UtcRange, crossinline process: (Long, Double, Double) -> Unit): Long {
         val q = checkNotNull(manifest)
+        selected(range, q)
         var count = 0L
         var last = Long.MIN_VALUE
         checkNotNull(archive).read(q, range.from, range.until) { tick ->
@@ -74,6 +82,9 @@ internal class LevelFeed(
                 val b = bid.getOrNull(bars.size)
                 require(b != null && b.openTimeEpochMs == t && b.open == bo && b.high == bh && b.low == bl && b.close == bc) {
                     "M5 bid reconstruction failed at $t. The archive is incomplete or from a different feed."
+                }
+                require(d.volumeSemantics != DatasetVolumeSemantics.TICK_COUNT || b.volume == n.toDouble()) {
+                    "M5 quote count differs at $t. The archive is incomplete or from a different feed."
                 }
                 reconstructed.add(Candle(t, o, h, l, c, n.toDouble()))
                 n = 0
@@ -109,7 +120,7 @@ internal class LevelFeed(
     fun execute(bars: List<Candle>, range: UtcRange, jobs: List<LevelReplay>, watch: LevelWatch? = null): List<ReplayResult> {
         guard()
         if (manifest != null) {
-            var needed = jobs.minOf { it.neededAt }
+            var needed = jobs.minOfOrNull { it.neededAt } ?: Long.MAX_VALUE
             var bucket = Long.MIN_VALUE
             if (needed < range.until || watch != null) ticks(range) { at, bid, ask ->
                 if (watch != null && at / BAR != bucket) {
