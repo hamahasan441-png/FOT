@@ -281,6 +281,16 @@ The 20 D13 decisions from Phase 1 (`fot-p1/registers/decision_register.json`) re
 - **Choices of this work, open to change:** the model LFM3-1.7B; LiteRT-LM 0.19.1 and not a newer one, because those are built for Java 25 and this build uses JDK 21; answers to every question are off until the owner switches them on.
 - **Limits:** the model has run on no phone yet. On a computer it got 32 of 36 exam questions right and passed one exam of three, so its answers need a look at their reason. LFM3 knows English and Arabic but not Kurdish, and its makers do not recommend it for reasoning in many steps.
 
+### V5-DEC-29 — One permission for many nights of research, and engines that FOT finds
+
+- **Status:** **DECIDED** — 2026-12-30, by the owner: Master AI should do everything by itself and find things automatically when the owner gives it an idea. The owner saw the plan and the drawn screens and then said: "implement the plans and push, make a pull request".
+- **Effect, the campaign:** the owner writes an idea, sees how FOT reads it, and allows it once with limits on markets, nights, rules and AI costs. FOT then works on it at night until a limit is reached. Rules: `docs/AUTOPILOT.md`.
+- **Effect, the engines:** a rule that passes every test becomes an engine that speaks to nobody. Only prices that did not exist when it was made can speak for it, and only the owner can give it a voice. All found engines together are one voice, so they never make a Buy or Sell alone. New prices can take the voice away without the owner.
+- **Effect, the screens:** the three main screens stay (V5-DEC-10). Autopilot is the first section of Research. The Lab has five parts instead of eleven sections in one row. Settings has one button that stops everything.
+- **What does not change:** no order is sent, no limit is raised and no strategy is approved by a campaign. Two tests a night and 100 rules a month hold for all research of the phone together, and every test is as strict as before.
+- **Choices of this work, open to change:** 14 nights and 40 rules on a new permission card; $3 for the AI when a paid model is set up, otherwise 0; one campaign at a time; BTC, ETH and gold on 1H and 4H.
+- **Limits:** no paid model and no phone was tried with it. It may find nothing for months, and it says so.
+
 ## 2. Phase 1 D13 decisions touched by V5 (all remain UNDECIDED)
 
 | D13 | Title | V5 packages that touch it | How the package stays neutral |

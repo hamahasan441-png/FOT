@@ -23,6 +23,7 @@ research and paper trading only, and asks the AI provider of the owner directly.
 | [Precision](fot-qx/integration/PHASE16_PRECISION.md) | What a result proves, when FOT says "I don't know", and the exam for Master AI |
 | [School studies](fot-qx/integration/SCHOOL_STUDIES.md) | Choose a school, compare long and simulated short rules and explore variants in Master AI |
 | [The researcher](fot-qx/integration/PHASE17_RESEARCHER.md) | How FOT chooses its own questions at night, its limits, and what it found on real prices |
+| [The autopilot](docs/AUTOPILOT.md) | One idea and one permission for many nights of research, and the engines that FOT finds |
 | [SNRZ on several bar sizes](docs/SNRZ.md) | The rules, the template, live signals that stay, and what eleven months of real prices said about them |
 | [Signing with the owner's key](tools/signing/README.md) | How an update keeps the data, and how a backup carries it to a new installation |
 | [Verification and release build](fot-qx/integration/PHASE13_VERIFICATION.md) | What is tested, and what is not |

@@ -1037,3 +1037,33 @@ Standalone Kotlin/JUnit passed 10 tests, including the real catalog benchmark
 (4,128.82 ms median, three resolutions), over 60,000 raw-bit comparisons with
 the platform parser, and rejection of malformed fields. Recheck all module
 tests, eight opt-in measurements, the exported ledgers, Android and lint.
+
+## 2026-12-30 • The autopilot: one permission for many nights, and engines that FOT finds
+
+The owner approved the plan and the drawn screens (V5-DEC-29). `work` and `codex/dukascopy-data` were united without a conflict first.
+What it does, its limits and what was not tested: [AUTOPILOT.md](AUTOPILOT.md).
+
+| Command | Exit code | Result |
+|---|---|---|
+| `./gradlew testDebugUnitTest` and the `test` tasks of the 12 JVM modules, as in CI | 1 | 2,671 tests, 1 failed, 12 skipped, 14 min 40 s. `FotShellTest` expected the old first section of Research |
+| `./gradlew :core:model:test`, after that expectation was changed | 0 | 50 tests, 0 failed |
+| `AutopilotUiTest` with a new test for the costs of a paid model, `N02AppShell*`, `OmegaLabUiTest`, after the last change of `FotApp.kt` | 0 | 27 tests, 0 failed |
+| `python3 tools/omega/verify_preservation.py`, on the results of the first two rows | 0 | 319 inherited cases passed |
+| `phase2`, `phase21`, `phase22`, `phase23`, `phase24`, `fot-p1/tools/validate_p1.py`, `tools/v5`, `tools/omega/check_*.py` with their unit tests, `services/jforex_bridge/test/run.sh` | 0 | No finding |
+| Python tests of `dukascopy_ingestor` and `vectorbt_worker` | 0 | 25 tests |
+| `./gradlew lintDebug :app:assembleDebug` | 1 | Lint: 0 errors, 44 warnings, none in the new files. `:app:packageDebug` failed without a cause in the log while lint ran beside it |
+| `./gradlew :app:assembleDebug` alone, and the compilation of the device tests and of `:benchmark` | 0 | The APK was built |
+
+Found on the way:
+
+- A new mission kept the newest prices for itself, so a rule on the desk could not be compared with them any more. `Researcher.forMission` gives it the prices from before.
+- A campaign that was read before a lost AI request was booked let the next request cost too much. `CampaignsTest` found it.
+- A card above the conversation pushed "Send" out of view on a small phone. It is one line now, and only while there is something to say.
+- `scan_shell.py` counted two charts in the function of the Lab screen. A mission and a campaign give their chart to one frame now, so the
+  guard checks both of them and both orientations of the frame. Two new proof runs show that it still fails when it has to.
+
+The 12 skipped tests are the benchmarks and checks of the real SDK that need an option of their own.
+
+Not run: a paid model, a phone, an emulator, the release and benchmark APKs. CI builds the last two after the push.
+
+**Next step:** the owner tries one idea with an own key and a small limit on a phone.
