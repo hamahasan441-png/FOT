@@ -100,6 +100,8 @@ FULL_SCREEN = re.compile(r"\bval fullChart = wholeChart \|\| currentRoute == Fot
 CHART = "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalScreen.kt"
 LAB_CHART = "feature/workspace/src/main/java/com/fot/feature/workspace/terminal/ChartTerminalBody.kt"
 LAB = "feature/autonomous/src/main/java/com/fot/feature/autonomous/OmegaLabScreen.kt"
+LAB_MARKET = str(Path(LAB).with_name("LabChart.kt"))
+LAB_REPLAY = str(Path(LAB).with_name("LabLevelReplay.kt"))
 
 
 def full_chart_problems(root: Path, host: str) -> list[str]:
@@ -120,8 +122,16 @@ def full_chart_problems(root: Path, host: str) -> list[str]:
     names = source is not None and "isSynthetic) \"SYNTHETIC DEMO\" else controller.feedBadge(" in source.group(0)
     if not names or "if (immersive) FullChartLine(" not in chart or not always(chart, "FullChartLine", "PriceSource("):
         problems.append(f"{CHART}: the line of the full chart must name the source of the prices")
-    lab = read(LAB)
-    if not names or not always(read(LAB_CHART), "ResearchChart", "PriceSource(") or "ResearchChart(" not in lab or "FotChartPane(" in lab:
+    # Both orientations, including the recorded replay, must go through the shared
+    # chart with the unconditional provenance label. Neither may drive the live terminal.
+    lab = function_body(strip_comments(read(LAB)), "OmegaLabScreen") or ""
+    market = function_body(strip_comments(read(LAB_MARKET)), "LabChart") or ""
+    replay = function_body(strip_comments(read(LAB_REPLAY)), "LabLevelReplay") or ""
+    if (not names or not always(read(LAB_CHART), "ResearchChart", "PriceSource(")
+            or lab.count("LabChart(controller, m,") != 2 or "LabLevelReplay(controller," not in lab
+            or "val pane = controller.labTerminal" not in market or "ResearchChart(pane," not in market
+            or "controller.newPlaybackPane()" not in replay or "ResearchChart(terminal," not in replay
+            or any("FotChartPane(" in body or "controller.terminal" in body for body in (lab, market, replay))):
         problems.append(f"{LAB}: the chart of the Lab must name the source of the prices")
     return problems
 

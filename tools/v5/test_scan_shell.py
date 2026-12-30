@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scan_shell  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-FILES = (scan_shell.SHELL, scan_shell.APP, scan_shell.POLICY, scan_shell.MAPPING, scan_shell.CHART, scan_shell.LAB_CHART, scan_shell.LAB)
+FILES = (scan_shell.SHELL, scan_shell.APP, scan_shell.POLICY, scan_shell.MAPPING, scan_shell.CHART, scan_shell.LAB_CHART, scan_shell.LAB,
+         scan_shell.LAB_MARKET, scan_shell.LAB_REPLAY)
 
 
 class ScanShellProofTest(unittest.TestCase):
@@ -96,7 +97,19 @@ class ScanShellProofTest(unittest.TestCase):
         self.assert_fails("the chart of the Lab must name the source of the prices")
 
     def test_a_lab_with_a_chart_of_its_own_fails(self) -> None:
-        self.mutate(scan_shell.LAB, "ResearchChart(controller.terminal", "FotChartPane(controller.terminal")
+        self.mutate(scan_shell.LAB_MARKET, "ResearchChart(pane,", "FotChartPane(pane,")
+        self.assert_fails("the chart of the Lab must name the source of the prices")
+
+    def test_a_replay_cannot_bypass_the_shared_source_label(self) -> None:
+        self.mutate(scan_shell.LAB_REPLAY, "ResearchChart(terminal,", "FotChartPane(terminal,")
+        self.assert_fails("the chart of the Lab must name the source of the prices")
+
+    def test_a_lab_cannot_take_over_the_ordinary_terminal(self) -> None:
+        self.mutate(scan_shell.LAB_MARKET, "controller.labTerminal", "controller.terminal")
+        self.assert_fails("the chart of the Lab must name the source of the prices")
+
+    def test_both_lab_layouts_have_a_chart(self) -> None:
+        self.mutate(scan_shell.LAB, "LabChart(controller, m,", "MissingChart(controller, m,")
         self.assert_fails("the chart of the Lab must name the source of the prices")
 
     def test_a_second_nav_host_fails(self) -> None:
