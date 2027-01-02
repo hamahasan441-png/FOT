@@ -5,6 +5,7 @@ import com.fot.core.autonomous.event.QuoteTick
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
+import com.fot.core.p23.storage.filesBelow
 import kotlinx.serialization.Serializable
 import java.io.Closeable
 import java.io.DataInputStream
@@ -254,7 +255,7 @@ class QuoteArchive(private val root: File, private val maxBytes: Long = 2L * 1_0
             }
         }
 
-        private fun others() = root.walkTopDown().filter { it.isFile && it.name.endsWith(DONE) && it.parentFile.canonicalFile != dir }.sumOf { it.length() }
+        private fun others() = root.filesBelow().filter { it.name.endsWith(DONE) && it.parentFile.canonicalFile != dir }.sumOf { it.length() }
 
         fun finish(): QuoteSave = synchronized(writes) {
             endDay()

@@ -13,6 +13,8 @@ enum class FailureCause(val label: String, val lesson: String, /** What must be 
     UNSAFE("It may use bars that were not known yet", "The result cannot be trusted, whatever it is.", "the rule reads closed bars only", false),
     FEW_TRADES("Too few trades to say anything", "The idea is neither right nor wrong here.", "there are more bars, or a shorter timeframe of the same market", false),
     NO_EDGE("Its entries are not better than chance", "Another stop or target would only fit noise.", "the market behaves clearly differently, or on another market", false),
+    /** Its entries did not beat chance clearly, but an edge worth having still fits the trades. */
+    TOO_SMALL_TO_SEE("The test could not tell", "This is not a no. An edge that is worth having is still possible, but so few trades cannot show it.", "there are more bars, or more markets of the same kind", false),
     COSTS("The effect is smaller than the costs", "The entry knows something, but each trade earns too little.", "costs are lower, or each trade can earn more", true),
     LATE("It works only with an order at once", "Whoever is one bar late does not earn it.", "the move that it waits for lasts longer", true),
     UNSTABLE("Only these exact numbers work", "A small change breaks it, so the numbers were fitted.", "a simpler form of the idea does well over a range of numbers", true),
@@ -40,7 +42,7 @@ data class MissionCritique(val cause: FailureCause, val detail: String, val also
             fun look(cause: FailureCause, vararg checks: String) { checks.firstNotNullOfOrNull { failed[it] }?.let { found += cause to it.reason } }
             look(FailureCause.UNSAFE, "LOOK_AHEAD", "PURGE_EMBARGO")
             if (c.trades < StatPolicy.DEFAULT.minTrades && c.verdict == "INCONCLUSIVE") found += FailureCause.FEW_TRADES to "The test windows hold ${c.trades} trades and ${StatPolicy.DEFAULT.minTrades} are needed."
-            look(FailureCause.NO_EDGE, RandomEntryTest.METHOD)
+            look(if (c.couldNotTell) FailureCause.TOO_SMALL_TO_SEE else FailureCause.NO_EDGE, RandomEntryTest.METHOD)
             look(FailureCause.COSTS, "COST_STRESS")
             look(FailureCause.LATE, MarketStress.LATENCY)
             look(FailureCause.UNSTABLE, "PARAMETER_STABILITY", MarketStress.MISSING)
@@ -48,7 +50,7 @@ data class MissionCritique(val cause: FailureCause, val detail: String, val also
             look(FailureCause.LUCK, "DEFLATED_SHARPE", "PBO", "BLOCK_BOOTSTRAP")
             look(FailureCause.NOT_BETTER, MatchedReturns.METHOD)
             val first = found.firstOrNull() ?: return MissionCritique(FailureCause.NOT_BETTER, c.why.firstOrNull().orEmpty())
-            return MissionCritique(first.first, first.second.take(300), found.drop(1).map { it.first }.distinct() - first.first)
+            return MissionCritique(first.first, "${first.second.take(300)} ${c.sight}".trim(), found.drop(1).map { it.first }.distinct() - first.first)
         }
     }
 }

@@ -21,6 +21,7 @@ import com.fot.core.p23.omega.ai.phone.PhonePrompt
 import com.fot.core.p23.omega.ai.phone.PhoneReply
 import com.fot.core.p23.omega.ai.phone.PhoneRequest
 import com.fot.core.p23.qx.chat.ChatPrompt
+import com.fot.core.p23.storage.filesBelow
 import com.fot.core.phonemodel.ModelAnswer
 import com.fot.core.phonemodel.ModelQuestion
 import com.fot.core.phonemodel.ModelSetup
@@ -83,7 +84,7 @@ class PhoneModels(private val store: PhoneModelStore, private val cache: File, p
 
     val smallMemory: Boolean get() = memory in 1 until LEAST_MEMORY
     /** Bytes of the model and of what the library prepared for it. Reads the storage. */
-    fun bytes(): Long = store.bytes + cache.walkTopDown().filter(File::isFile).sumOf(File::length)
+    fun bytes(): Long = store.bytes + cache.filesBelow().sumOf(File::length)
 
     fun import(name: String, size: Long?, open: () -> InputStream?) {
         if (copied != null) return

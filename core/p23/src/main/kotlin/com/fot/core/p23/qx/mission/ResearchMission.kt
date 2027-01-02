@@ -1,6 +1,7 @@
 package com.fot.core.p23.qx.mission
 
 import com.fot.core.autonomous.execution.ExecutionCosts
+import com.fot.core.autonomous.stats.TestSight
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.common.Hashing
@@ -192,7 +193,14 @@ data class MissionCandidate(
     val critique: MissionCritique? = null,
     /** What the test found besides its checks, for a rule that passed too. Nothing is decided with it. */
     @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val notes: List<String> = emptyList(),
+    /** What the test could see and what it leaves possible, for a rule that did not pass. Empty for older tests. */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val sight: String = "",
+    /** The largest edge of a trade that is still possible, in R. Null for older tests and for too few trades. */
+    @OptIn(ExperimentalSerializationApi::class) @EncodeDefault(EncodeDefault.Mode.NEVER) val possibleEdgeR: Double? = null,
 ) {
+    /** True when an edge worth having may still be there. The test could not tell then, which is not the same as a no. */
+    val couldNotTell: Boolean get() = possibleEdgeR != null && possibleEdgeR >= TestSight.WORTH_R
+
     /** Fifth percentile of totals in the development block bootstrap. */
     val bootstrapFloor: Double? get() = checks.firstOrNull { it.name == "BLOCK_BOOTSTRAP" }?.value
 

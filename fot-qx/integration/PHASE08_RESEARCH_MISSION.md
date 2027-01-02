@@ -80,7 +80,7 @@ These runs found three faults that random test prices had not shown:
   (`ResearchProtocol.ENGINE`) is now part of the run and the experiment. The old record stays, and the plan
   runs again. A test fails when a record changes without a new number.
 - A rule that loses in training never reaches the test windows. The report called that "more data is
-  required". It now says that losses stopped the rule.
+  required". It now says that losses stopped the rule. Since design 4 a rule reaches every test window, see `PHASE09_VALIDATION_DESIGN.md`.
 
 ## Limits
 

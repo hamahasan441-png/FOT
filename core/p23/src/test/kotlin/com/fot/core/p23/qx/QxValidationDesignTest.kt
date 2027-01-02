@@ -5,6 +5,7 @@ import com.fot.core.autonomous.execution.DatasetSourceResolver
 import com.fot.core.autonomous.execution.ExecutionCosts
 import com.fot.core.autonomous.execution.MarketStress
 import com.fot.core.autonomous.research.ImmutableExperimentStore
+import com.fot.core.autonomous.stats.TestSight
 import com.fot.core.autonomous.stats.TrialRegistry
 import com.fot.core.model.AssetClass
 import com.fot.core.model.Timeframe
@@ -32,7 +33,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.util.Random
 
-/** Design 2 of the protocol: a fixed candidate can be accepted, and prices without an effect are not. */
+/** The designs of the protocol from 2 on: a fixed candidate can be accepted, prices without an effect are not, and an old plan keeps its record. */
 class QxValidationDesignTest {
     @get:Rule val tmp = TemporaryFolder()
     private val step = 300_000L
@@ -84,7 +85,7 @@ class QxValidationDesignTest {
         assertEquals("PASS", d.outcome(MarketStress.MISSING))
         assertEquals("it is no gate", "RECORDED", d.outcome(MarketStress.SHIFT))
         assertTrue(d.verdicts.joinToString("\n") { "${it.name} ${it.outcome} ${it.reason}" }, d.result().contains("(ACCEPTED)"))
-        assertEquals(47, d.verdicts.last { it.name == "CANDIDATE_BASELINE_COMPARISON" }.sampleSize)
+        assertEquals("the comparison does not depend on the length of the windows", 48, d.verdicts.last { it.name == "CANDIDATE_BASELINE_COMPARISON" }.sampleSize)
         assertTrue(d.simulatedOnly && d.noPromotion)
         assertTrue("not a claim about synthetic data", d.verdicts.none { it.reason.contains("synthetic", ignoreCase = true) })
         val checks = ResearchProtocol.experiment(experiments, prepared.spec.hash())!!.acceptanceChecks
@@ -150,6 +151,8 @@ class QxValidationDesignTest {
         assertTrue("an old plan gets no new checks", d.verdicts.none { it.name in setOf(MarketStress.LATENCY, MarketStress.MISSING, MarketStress.SHIFT) })
         val now = lab.bridge.run(lab.prepared(3), lab.protocol())
         assertEquals("5:38bc8812a5e81891", "${ResearchProtocol.ENGINE}:" + com.fot.core.p23.common.Hashing.sha256(now.steps.joinToString { it.recordHash }).take(16))
+        val fourth = lab.bridge.run(lab.prepared(4), lab.protocol())
+        assertEquals("5:eb68eef8a332c43c", "${ResearchProtocol.ENGINE}:" + com.fot.core.p23.common.Hashing.sha256(fourth.steps.joinToString { it.recordHash }).take(16))
     }
 
     @Test fun aReplayShowsTheTradesOfTheStoredTest() {
@@ -181,6 +184,38 @@ class QxValidationDesignTest {
         assertTrue(lab.bridge.replay(prepared, null) { true } is QxReplayResult.Unavailable)
     }
 
+    @Test fun everyWindowOfAFixedRuleCountsAndTheReplayAgrees() {
+        val lab = Lab(12_000, pull = 0.003, seed = 1)
+        val prepared = lab.prepared(4)
+        val experiments = ImmutableExperimentStore(null)
+        val d = lab.bridge.run(prepared, ResearchProtocol(experiments, ResearchMemoryStore(null) { start }, ProtocolRunStore(), lab.catalog))
+        assertEquals(d.stopReasons.joinToString(), ProtocolRunStatus.COMPLETE, d.status)
+        val stored = ResearchProtocol.experiment(experiments, prepared.spec.hash())!!
+        val r = (lab.bridge.replay(prepared, stored) as QxReplayResult.Ready).replay
+        assertEquals(true, r.sameAsStored)
+        assertTrue(r.windows.size >= 3 && r.windows.all { it.counted })
+        r.windows.zipWithNext().forEach { (a, b) -> assertEquals("no bar is left out or used twice", a.toMs + step, b.fromMs) }
+        assertEquals("the last window ends with the last bar", start + 11_999 * step, r.windows.last().toMs)
+        assertEquals("The rule was fixed before the test, so every window counts.", r.numbers.first().how)
+        // The two numbers of the sight are kept with the experiment and are no gate.
+        val possible = d.verdicts.single { it.name == TestSight.POSSIBLE }
+        assertEquals("RECORDED" to possible.value, possible.outcome to stored.metrics["verdict.${TestSight.POSSIBLE}"])
+        assertTrue(possible.reason, possible.reason.startsWith("With ${stored.metrics.getValue("oos.trades").toInt()} trades this test sees an edge from about"))
+        assertTrue(stored.acceptanceChecks.none { TestSight.POSSIBLE in it.criterion })
+    }
+
+    @Test fun aSlowRuleWithoutEnoughTradesIsNotRejected() {
+        val lab = Lab(2_500, pull = 0.0, seed = 3)
+        val experiments = ImmutableExperimentStore(null)
+        fun verdict(design: Int) = lab.prepared(design).let { p ->
+            lab.bridge.run(p, ResearchProtocol(experiments, ResearchMemoryStore(null) { start }, ProtocolRunStore(), lab.catalog))
+            ResearchProtocol.experiment(experiments, p.spec.hash())!!
+        }
+        val now = verdict(4)
+        assertTrue("${now.metrics}", now.metrics.getValue("oos.trades") < 30 || now.metrics.getValue("verdict.${TestSight.POSSIBLE}") >= TestSight.WORTH_R)
+        assertEquals("INCONCLUSIVE", now.verdict)
+    }
+
     @Test fun savedPlansKeepTheirDesign() {
         val lab = Lab(900, 0.0, 1)
         val b = lab.bridge
@@ -198,6 +233,10 @@ class QxValidationDesignTest {
         val third = ready(b, request(3)).spec
         assertNotEquals(second.hash(), third.hash())
         assertEquals(second.splitPlan to second.stabilityGrid, third.splitPlan to third.stabilityGrid)
+        val fourth = ready(b, request(4)).spec
+        assertNotEquals(third.hash(), fourth.hash())
+        assertEquals("only the length of the windows is new", third.splitPlan, fourth.splitPlan.copy(tradesPerTest = null))
+        assertTrue("an old plan keeps its hash", "tradesPerTest" !in Json { encodeDefaults = true }.encodeToString(com.fot.core.autonomous.execution.WalkForwardConfig.serializer(), third.splitPlan))
         assertTrue(b.prepare(request(QxResearchBridge.CURRENT_DESIGN + 1)) is QxResearchPreparation.Blocked)
     }
 }

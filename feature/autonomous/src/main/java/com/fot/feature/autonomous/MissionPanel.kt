@@ -254,6 +254,7 @@ private fun Rule(controller: AutonomousController, c: MissionCandidate, onOpenCh
             FotMeter(passed / c.checks.size.toFloat(), tone = tone)
         }
         (if (c.why.isEmpty()) listOf(c.note).filter { it.isNotEmpty() } else c.why.take(3)).forEach { Text(it, style = type.caption, color = colors.textMuted) }
+        c.sight.takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.testTag("mission_rule_sight"), style = type.caption, color = if (c.couldNotTell) colors.warning else colors.textMuted) }
         c.notes.forEach { Text(it, Modifier.testTag("mission_rule_note"), style = type.caption, color = colors.textMuted) }
         c.planId?.takeIf { c.state == CandidateState.TESTED }?.let { RunReplaySection(controller, it, onOpenChart); CandidateStep(controller, it) }
     }

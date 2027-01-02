@@ -45,7 +45,7 @@ internal object CampaignPlanner {
 
     /** One change for a rule whose entries were better than chance, when its failure can be changed at all. */
     private fun change(c: Campaign, can: (ResearchSeries, QxStrategyRecipe) -> Boolean): CampaignHypothesis? {
-        for (h in c.hypotheses.filter { it.state == HypothesisState.FAILED && it.cause?.canChange == true && it.origin != HypothesisOrigin.NEXT }.sortedByDescending { it.decidedAtMs }) {
+        for (h in c.hypotheses.filter { (it.state == HypothesisState.FAILED || it.state == HypothesisState.UNCLEAR) && it.cause?.canChange == true && it.origin != HypothesisOrigin.NEXT }.sortedByDescending { it.decidedAtMs }) {
             if (c.hypotheses.any { it.parent == h.number }) continue
             val rule = h.rules.firstOrNull { it.name == h.passed?.name } ?: h.rules.first()
             if (h.cause == FailureCause.COSTS) {

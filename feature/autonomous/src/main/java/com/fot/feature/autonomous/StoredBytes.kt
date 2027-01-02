@@ -1,5 +1,6 @@
 package com.fot.feature.autonomous
 
+import com.fot.core.p23.storage.filesBelow
 import java.io.File
 
 /**
@@ -13,7 +14,7 @@ internal class StoredBytes(private val folder: File, private val leftOut: Set<St
     @Synchronized fun bytes(): Long {
         val now = clockMs()
         if (counted < 0 || now - at >= restMs) {
-            counted = folder.listFiles().orEmpty().filter { it.name !in leftOut }.sumOf { f -> f.walkTopDown().filter(File::isFile).sumOf(File::length) }
+            counted = folder.listFiles().orEmpty().filter { it.name !in leftOut }.sumOf { f -> f.filesBelow().sumOf(File::length) }
             at = now
         }
         return counted

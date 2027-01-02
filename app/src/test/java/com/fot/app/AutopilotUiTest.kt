@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -42,12 +43,16 @@ import com.fot.feature.autonomous.QuantSettingsSections
 import com.fot.feature.autonomous.autopilotLine
 import com.fot.feature.workspace.terminal.TerminalController
 import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.TimeZone
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -67,7 +72,10 @@ class AutopilotUiTest {
     /** What the test shows: the sheet of Master AI, Research, the Lab or the settings. */
     private var place by mutableStateOf("sheet")
 
-    @After fun end() = LayoutStore.dropSharedInstances()
+    private val zone = TimeZone.getDefault()
+    /** FOT works by itself at night, so the clock of this phone shows the afternoon whenever the test runs. */
+    @Before fun byDay() = TimeZone.setDefault(TimeZone.getTimeZone(ZoneOffset.ofHours(14 - Instant.now().atOffset(ZoneOffset.UTC).hour)))
+    @After fun end() { TimeZone.setDefault(zone); LayoutStore.dropSharedInstances() }
 
     private fun controller(dir: File) = AutonomousController(filesDir = dir, terminal = TerminalController(filesDir = dir, persist = false), persist = true, archiveTransport = { archive }).apply {
         power.phone = { PhoneState(batteryPercent = 90) }
@@ -84,7 +92,11 @@ class AutopilotUiTest {
     }
     private fun go(to: String) { rule.runOnIdle { place = to }; rule.waitForIdle() }
     private fun click(tag: String) { rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick); rule.waitForIdle() }
-    private fun until(limitMs: Long = 60_000, what: () -> Boolean) { rule.waitUntil(limitMs) { mainTurn(); what() }; rule.waitForIdle() }
+    /** [step] names the wait, because the line of a timeout is the one below for every wait. */
+    private fun until(step: String, limitMs: Long = 60_000, what: () -> Boolean) {
+        try { rule.waitUntil(limitMs) { mainTurn(); what() } } catch (e: ComposeTimeoutException) { throw AssertionError("Timed out: $step", e) }
+        rule.waitForIdle()
+    }
     private fun shows(tag: String, text: String) { rule.onNode(hasText(text, substring = true) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).assertExists() }
 
     @Test
@@ -92,7 +104,7 @@ class AutopilotUiTest {
         val dir = temp.newFolder()
         val c = controller(dir)
         show(c)
-        until { c.campaigns.view != null }
+        until("the first look at the campaigns") { c.campaigns.view != null }
         rule.onNodeWithTag("autopilot_entry").assertDoesNotExist()
         rule.onNodeWithTag("chat_idea").assertIsNotEnabled()
         // An idea without a reason that FOT can measure is asked back, and nothing is guessed.
@@ -123,38 +135,38 @@ class AutopilotUiTest {
         assertEquals("nothing is fetched and nothing begins before the owner allows it", 0, asked.size)
         assertTrue(c.campaigns.view!!.campaigns.isEmpty())
         click("permission_terms")
-        until { c.campaigns.view!!.terms }
+        until("the terms are saved") { c.campaigns.view!!.terms }
         rule.onNodeWithTag("permission_yes").assertIsEnabled()
         click("permission_yes")
-        until { c.campaigns.view?.active != null && place == "lab" }
+        until("the campaign begins and the Lab opens") { c.campaigns.view?.active != null && place == "lab" }
         val p = c.campaigns.view!!.active!!.permission
         assertEquals(listOf("BTCUSDT 4H"), p.markets.map { it.label })
         assertEquals(listOf<Any>(7, 20, "0", "", false), listOf(p.nights, p.rules, p.aiCapUsd, p.model, p.onlyCharging))
-        until { scheduled.lastOrNull() == true to false }
+        until("its nights are planned") { scheduled.lastOrNull() == true to false }
         assertNull(c.campaigns.page)
 
         // The Lab shows the campaign in five parts. One test now runs also in the daytime.
         rule.onNodeWithTag("lab_over").assertTextContains("before the first night", substring = true)
         rule.onNodeWithTag("campaign_nights").assertExists()
-        until { c.campaigns.working == null }
+        until("nothing works") { c.campaigns.working == null }
         click("campaign_test")
-        until(300_000) { c.campaigns.working == null && !c.missionActive && c.campaigns.view!!.newest!!.hypotheses.any { it.over } }
+        until("the test of the first hypothesis", 300_000) { c.campaigns.working == null && !c.missionActive && c.campaigns.view!!.newest!!.hypotheses.any { it.over } }
         val done = c.campaigns.view!!.newest!!
         val h = done.hypotheses.first { it.over }
         assertTrue("random prices pass nothing: ${h.lesson}", h.state == HypothesisState.FAILED || h.state == HypothesisState.UNCLEAR)
         assertTrue(asked.isNotEmpty() && asked.all { "/BTCUSDT/" in it })
         assertEquals(1, done.nights.size)
         rule.onNodeWithTag("lab_over").assertTextContains("night 1 of 7", substring = true)
-        until { c.mission?.id == h.missionId }
+        until("the Lab opens its mission") { c.mission?.id == h.missionId }
         click("lab_tab_1")
         rule.onNodeWithTag("campaign_idea").assertTextContains("After a fast fall, Bitcoin often turns on 4h")
         rule.onNodeWithTag("hypothesis_H1").assertExists()
         rule.onNodeWithTag("hypothesis_text").performTextReplacement("Bitcoin is good for me")
         click("hypothesis_add")
-        until { c.campaigns.problem != null }
+        until("why the words were not taken") { c.campaigns.problem != null }
         rule.onNodeWithTag("hypothesis_text").performTextReplacement("It rises after a new high with much volume")
         click("hypothesis_add")
-        until { c.campaigns.view!!.active!!.hypotheses.any { it.state == HypothesisState.WAITS } }
+        until("the hypothesis of the owner waits") { c.campaigns.view!!.active!!.hypotheses.any { it.state == HypothesisState.WAITS } }
         rule.onNodeWithTag("hypothesis_H2").assertExists()
         click("lab_tab_2")
         rule.onNodeWithTag("campaign_result").assertTextContains("No rule has passed yet")
@@ -181,18 +193,18 @@ class AutopilotUiTest {
         assertEquals("lab", place)
         click("lab_tab_0")
         click("campaign_pause")
-        until { c.campaigns.view!!.active!!.state == CampaignState.PAUSED && scheduled.last() == false to true }
+        until("the pause is saved") { c.campaigns.view!!.active!!.state == CampaignState.PAUSED && scheduled.last() == false to true }
         assertEquals("Autopilot is paused by you", autopilotLine(c))
         LayoutStore.dropSharedInstances()
         val again = controller(dir)
         again.campaigns.load()
-        until { again.campaigns.view != null }
+        until("the campaigns after a restart") { again.campaigns.view != null }
         assertEquals(c.campaigns.view!!.campaigns, again.campaigns.view!!.campaigns)
         click("campaign_end")
         rule.onNodeWithTag("campaign_end_dialog").assertExists()
         assertFalse(c.campaigns.view!!.newest!!.over)
         rule.onNodeWithTag("campaign_end_dialog_confirm").performSemanticsAction(SemanticsActions.OnClick)
-        until { c.campaigns.view!!.newest!!.over }
+        until("the end is saved") { c.campaigns.view!!.newest!!.over }
         shows("campaign_ended", "You ended it.")
         rule.onNodeWithTag("campaign_pause").assertDoesNotExist()
         assertNull(autopilotLine(c))
@@ -203,7 +215,7 @@ class AutopilotUiTest {
         val c = controller(temp.newFolder())
         c.chat.changeSettings(c.chat.settings.with("vendor/model", "2.50"))
         show(c)
-        until { c.campaigns.view != null }
+        until("the first look at the campaigns") { c.campaigns.view != null }
         // The same idea in Sorani.
         rule.onNodeWithTag("chat_input").performTextReplacement("دوای دابەزینی خێرا نرخ دەگەڕێتەوە")
         click("chat_idea")
@@ -216,14 +228,14 @@ class AutopilotUiTest {
         shows("permission_card", "No model is asked")
         click("permission_cost_more")
         click("permission_terms")
-        until { c.campaigns.view!!.terms }
+        until("the terms are saved") { c.campaigns.view!!.terms }
         click("permission_yes")
-        until { c.campaigns.view?.active != null }
+        until("the campaign begins") { c.campaigns.view?.active != null }
         val p = c.campaigns.view!!.active!!.permission
         assertEquals("1" to "vendor/model", p.aiCapUsd to p.model)
         assertEquals("an idea without a market begins on all of them", 6, p.markets.size)
         c.campaigns.end(c.campaigns.view!!.active!!.id)
-        until { c.campaigns.view!!.active == null }
+        until("the end is saved") { c.campaigns.view!!.active == null }
     }
 
     @Test
@@ -236,7 +248,7 @@ class AutopilotUiTest {
         val c = controller(dir)
         place = "research"
         show(c)
-        until { c.campaigns.view?.engines?.size == 2 }
+        until("two engines are read") { c.campaigns.view?.engines?.size == 2 }
         val market = ReadMarket("BTCUSDT", "4H", "any")
         assertNull("nobody hears it before the owner says so", c.terminal.readings.reader.found(market))
         rule.onNodeWithTag("autopilot_your_turn").assertExists()
@@ -246,7 +258,7 @@ class AutopilotUiTest {
         rule.onNodeWithTag("engine_voice").assertDoesNotExist()
         rule.onNodeWithTag("engine_new").assertExists()
         c.campaigns.giveVoice("found-2")
-        until { c.campaigns.problem != null }
+        until("why it gets no voice") { c.campaigns.problem != null }
         shows("engine_problem", "stays silent")
         assertNull(c.terminal.readings.reader.found(market))
         click("engine_back")
@@ -254,13 +266,13 @@ class AutopilotUiTest {
         click("autopilot_turn_E1")
         shows("engine_page", "never make one alone")
         click("engine_voice")
-        until { c.campaigns.view!!.engines.first { it.number == 1 }.stage == FoundStage.VOICE }
+        until("the voice is saved") { c.campaigns.view!!.engines.first { it.number == 1 }.stage == FoundStage.VOICE }
         val voice = c.terminal.readings.reader.found(market)
         assertNotNull(voice)
         assertEquals(1, voice!!.names.size)
         assertNull("only on the market that it was made for", c.terminal.readings.reader.found(ReadMarket("BTCUSDT", "1H", "any")))
         click("engine_silent")
-        until { c.campaigns.view!!.engines.first { it.number == 1 }.stage == FoundStage.SILENT }
+        until("the silence is saved") { c.campaigns.view!!.engines.first { it.number == 1 }.stage == FoundStage.SILENT }
         assertNull(c.terminal.readings.reader.found(market))
 
         // One tap in the settings: the engines are not compared with new prices either, until the owner wants it.
@@ -268,14 +280,14 @@ class AutopilotUiTest {
         go("settings")
         rule.onNodeWithTag("stop_all_works").assertTextContains("Found engines", substring = true)
         click("stop_all")
-        until { !c.campaigns.view!!.watching && c.desk.message != null }
+        until("everything is stopped") { !c.campaigns.view!!.watching && c.desk.message != null }
         shows("stop_all_card", "NOTHING WORKS BY ITSELF")
         rule.onNodeWithTag("stop_all_works").assertTextContains("Everything is stopped", substring = true)
         go("research")
         click("engine_back")
         rule.onNodeWithTag("engines_rest").assertExists()
         click("engines_watch")
-        until { c.campaigns.view!!.watching }
+        until("the engines are watched again") { c.campaigns.view!!.watching }
         rule.onNodeWithTag("engines_rest").assertDoesNotExist()
     }
 }

@@ -40,7 +40,7 @@ class CursorDirector(private val dwellMs: Long = 420L, private val lingerMs: Lon
         when (e.kind) {
             STAGE_STARTED -> { place(e, e.role, e.toMs, null, e.text, nowMs); lanes[e.role]?.busy = true }
             STAGE_COMPLETED -> lanes[e.role]?.let { it.busy = false; it.heardAt = nowMs }
-            WALK_FORWARD_WINDOW_STARTED -> place(e, e.role, e.values["trainToMs"]?.toLong(), null, "Trains window ${e.values["window"]?.toInt()}", nowMs)
+            WALK_FORWARD_WINDOW_STARTED -> place(e, e.role, e.values["trainToMs"]?.toLong(), null, "${if (e.values["fixed"] == 1.0) "Window" else "Trains window"} ${e.values["window"]?.toInt()}", nowMs)
             WALK_FORWARD_WINDOW_FROZEN -> place(e, e.role, e.values["testFromMs"]?.toLong(), null, "Frozen: ${e.text}", nowMs)
             WALK_FORWARD_WINDOW_COMPLETED -> place(e, e.role, e.values["testToMs"]?.toLong(), null, e.text, nowMs)
             BARS_TESTED -> place(e, e.role, e.fromMs, e.price, "Tests bar ${e.values["bar"]?.toInt()} of ${e.values["bars"]?.toInt()}", nowMs)

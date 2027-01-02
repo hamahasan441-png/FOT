@@ -46,6 +46,13 @@ object PurgedSplits {
         return PurgedFold(fold, purged, reason == null, reason)
     }
 
+    /** A fold of [com.fot.core.autonomous.execution.WalkForwardPlanner.fixedRule], which has its gap already. */
+    fun fixedRule(fold: FoldPlan, policy: StatPolicy = StatPolicy.DEFAULT): PurgedFold {
+        val bars = fold.trainEnd - fold.trainStart + 1
+        val reason = if (bars < policy.minPurgedSliceBars) "Only $bars bars lie before the window and its gap (< ${policy.minPurgedSliceBars})." else null
+        return PurgedFold(fold, fold, reason == null, reason)
+    }
+
     fun verdict(folds: List<PurgedFold>, rule: PurgeEmbargo, policy: StatPolicy = StatPolicy.DEFAULT): StatVerdict {
         val usable = folds.count { it.usable }
         return when {

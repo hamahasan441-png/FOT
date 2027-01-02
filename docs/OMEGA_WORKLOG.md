@@ -1067,3 +1067,62 @@ The 12 skipped tests are the benchmarks and checks of the real SDK that need an 
 Not run: a paid model, a phone, an emulator, the release and benchmark APKs. CI builds the last two after the push.
 
 **Next step:** the owner tries one idea with an own key and a small limit on a phone.
+
+## 2026-12-30 • A judge that can see
+
+The owner approved the first step of the next plan (V5-DEC-30): repair the full test, which never accepted a rule that trades seldom, and keep
+the measurement of what it can see as a standing check. How it works and all numbers:
+[validation design 4](../fot-qx/integration/PHASE09_VALIDATION_DESIGN.md#design-4-the-judge-that-can-see).
+
+| Measured with `./gradlew :core:p23:judgePower` | Before | Now |
+|---|---|---|
+| Slow rule with a real edge of +0.28 R, 180 trades | 0 of 24 accepted | 18 of 24 |
+| Medium rule with a real edge of +0.19 R, 335 trades | 0 of 24 | 18 of 24 |
+| Fast rule with a real edge of +0.09 R, 745 trades | 3 of 24 | 16 of 24 |
+| Effects that only pay their costs | not measured | 4 of 180 |
+| Whole campaigns on prices of chance | not measured | 0 of 308 rules |
+| Seven nights on real prices, 17 rules | 0 accepted | 0 accepted: 15 earn nothing, 2 could not be told |
+
+| Command | Exit code | Result |
+|---|---|---|
+| All tests of `:core:autonomous`, `:core:p23`, `:feature:autonomous`, `:feature:workspace` and `:app`, with `--continue` | 1 | 2,225 tests, 1 failed, 12 skipped, 22 min 36 s. `MissionRunnerTest` looked for the word "evidence" in a file, and the reason of a rejected rule holds it now |
+| `MissionRunnerTest`, after it looks for the field instead | 0 | 0 failed |
+| `./gradlew :app:lintDebug` and `tools/v5/lint_summary.py` | 0 | 0 errors, 44 warnings, as before |
+| `phase2`, `phase21`, `phase22`, `phase23`, `phase24`, `fot-p1/tools/validate_p1.py`, `tools/v5`, `tools/omega/check_*.py` with their unit tests | 0 | No finding |
+
+Found on the way:
+
+- **CI of `main` failed at night.** `AutopilotUiTest` waited for one test of a campaign, and between 22:00 and 8:00 of its clock the campaign began the
+  next one by itself. The test sets the time zone to an afternoon now, and a wait that ends says what it waited for.
+- `CampaignsTest` expected that the researcher gets new BTC prices in its first night. With the new judge two rules pass on the made BTC prices, so it first
+  asks about ETH. The test gives it more nights now.
+- The words "Training" and "Learning" stood beside bars from which a fixed rule learns nothing. They say "Before" now.
+
+Not run: a phone, an emulator, a paid model, the release and benchmark APKs.
+
+**Next step:** test several markets together. A slow rule needs a large edge on one market, and more trades can only come from more markets.
+
+### The failed check of pull request 89
+
+One of the two check runs over commit `4306d7c8` failed, and the other one passed. `MasterAiChatTest` waited 60 s for a mission to end with "needs data".
+
+- **Cause (DEF-059):** a mission counts the files of the research before it begins (`StoredBytes`). FOT saves a file under another name and then renames
+  it. When the chat saved itself in that moment, a counted file was gone between two looks at it. `walkTopDown` of Kotlin answers that with an
+  `AssertionError`, and the mission stopped with "rootFile must be verified to be file beforehand". Kotlin checks this only where assertions are on, as in
+  every test. Android leaves them off in an app, so a mission on a phone does not stop for this reason.
+- **Proof:** the test repeated alone failed 3 times in 2,250 runs, at the same line as on GitHub. The third time the state of the app was written
+  down, and it held the message above. The log on GitHub shows only the line, so for that run the cause is concluded and not read.
+- **Repair:** `File.filesBelow` leaves out a file that is gone. All seven places that count or list stored files use it now.
+- **A second test that failed now and then (DEF-060),** found by the full run after the repair: `OmegaLabUiTest.startBacktestResearchesExactlyTheChosenDaysInTheLab`
+  looked once for the source of the prices, as soon as the Lab had the bars. In 1 of 400 runs the chart came 73 ms later. The test waits for it now and
+  demands the same as before. The app is not changed.
+- **Looked at and not the cause:** the messages of the main thread, the clock at night, memory, slow storage, and the work in the background without a screen.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `MissionFormTest.theStorageIsCountedWhileOtherFilesAreSaved` with the old way of counting | 1 | The same message as in the repeated run |
+| The same with the repair | 0 | 20,000 counts beside four threads that save, 0 failed |
+| `StoredFilesTest` with `walkTopDown` in its place, then with the repair | 1, 0 | The old way fails, the new one passes |
+| `:core:p23:test`, `:feature:autonomous:testDebugUnitTest`, `:app:testDebugUnitTest`, with `--continue` | 1 | 1,390, 43 and 438 tests, 1 failed: DEF-060. 11 skipped, 25 min 18 s |
+| The test of DEF-060 400 times on a busy machine, before and after its repair | 1, 0 | 1 failed, then 0 |
+| `:app:testDebugUnitTest` again, after both repairs | 0 | 438 tests, 0 failed, 11 min 48 s |

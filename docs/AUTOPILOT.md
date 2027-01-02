@@ -28,7 +28,7 @@ The idea is read on the phone with a list of words, not by a model. The same wor
 | Data | The prices of the market are brought up to date, at most once a night. BTC and ETH come from the public archive of Binance after the owner accepted its terms, gold from the source that the owner connected |
 | Plan | The next hypothesis: first the idea itself, then what the last failure suggests, another market, another condition, a related reason |
 | Test | An ordinary mission with the same rules and the same strictness as every other one. All tries go into the same register, so a campaign does not make it easier to pass |
-| Decide | Passed, failed or unclear, with the cause |
+| Decide | Passed, failed or unclear, with the cause. "Failed" means that no edge worth having is likely any more. "Unclear" means that the test could not tell, and it says how large an edge could still be |
 | Learn | The lesson stands in the log and decides what is tried next |
 
 Every step is saved before it counts, so a restart goes on where it was. One campaign runs at a time.
@@ -76,6 +76,7 @@ Not tested:
 
 - **A paid AI model.** The tests use a scripted one. The first real one is the owner's, with a small limit.
 - **A phone.** Android decides when an app that is not open gets time, so a night can stay empty. An empty night does not count.
-- **Whether it finds anything.** Seven nights of the researcher on real prices found no rule that passed, and the 24 built-in engines gave
+- **Whether it finds anything.** The test can see now also a rule that trades seldom ([design 4](../fot-qx/integration/PHASE09_VALIDATION_DESIGN.md)).
+  Seven nights of the researcher on real prices were repeated with it: no rule passed, 15 of 17 earn nothing, and for 2 the test could not tell. And the 24 built-in engines gave
   no finding in 166 questions ([exam](ENGINE_EXAM.md)). Nothing here makes a finding likelier. A silent watch needs months of new prices.
 - Gold needs a source that offers its past prices, see [data sources](../fot-qx/integration/PHASE04_SOURCE_DECISIONS.md).

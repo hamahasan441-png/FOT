@@ -52,6 +52,7 @@ class RunNumbersTest {
 
     @Test fun `a rule without a counted window has no numbers that look like a result`() {
         assertEquals(listOf("0 in 0 of 9 test windows"), RunNumbers.of(emptyList(), 9, 1).map { it.value })
+        assertEquals("No window could be tested.", RunNumbers.of(emptyList(), 9, 1, everyWindow = true).single().how)
         val still = RunNumbers.of(listOf(window(listOf(100.0, 100.0), emptyList(), 0.0, 0.0, 0, 0.0, 0.0)), 1, 1).map { it.name }
         assertTrue("$still", still.none { it in setOf("Result of one trade", "Won for each one lost", "Sharpe and Sortino ratio", "Turnover", "The worst trades") })
     }

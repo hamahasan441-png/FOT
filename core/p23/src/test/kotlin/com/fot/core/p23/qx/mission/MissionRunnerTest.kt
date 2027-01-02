@@ -278,7 +278,7 @@ class MissionRunnerTest {
         val now = Json.parseToJsonElement(file.readText()).jsonObject
         val payload = cut(now.getValue("payload"))
         file.writeText(JsonObject(now + mapOf("payload" to payload, "payloadSha256" to JsonPrimitive(Hashing.sha256(payload.toString())))).toString())
-        assertFalse("evidence" in file.readText())
+        assertFalse("a reason may use the word, but the field is gone", "\"evidence\":" in file.readText())
         assertEquals(m.copy(evidence = emptyList()), phone.open().missions.load(m.id))
         assertEquals("its data stays reserved", m.data!!.holdoutFromMs, phone.open().missions.developmentLimit(m.data!!.datasetId))
     }

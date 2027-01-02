@@ -60,6 +60,16 @@ tasks.register<JavaExec>("realDataCheck") {
     maxHeapSize = "3g"
 }
 
+// How often the full test accepts rules whose truth is known, on made-up prices. Usage: see JudgePower.kt.
+tasks.register<JavaExec>("judgePower") {
+    group = "verification"
+    description = "Measures what the full test of a rule can see, and how often it accepts a rule without an edge."
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.fot.core.p23.benchmark.JudgePower")
+    maxHeapSize = "3g"
+}
+
 // A fully local stress run on generated OHLC. No credentials, prices or downloads.
 tasks.register<JavaExec>("levelFixture") {
     group = "verification"

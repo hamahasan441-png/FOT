@@ -92,12 +92,12 @@ class QxRunReplay internal constructor(
                     if (forFile && fold.validationPassed) bars.subList(from, to + 1).toList() else emptyList(),
                     initialEquity = request.initialEquity)
             }
-            val parts = if (forFile) null else RuleParts.measure(request, folds.plans.first().testStart, folds.plans.last().testEnd, windows.size, spec.seed, spec.statPolicy, interrupted)
+            val parts = if (forFile) null else RuleParts.measure(request, folds.plans.first().testStart, folds.plans.last().testEnd, ResearchProtocol.periods(spec, windows.size), spec.seed, spec.statPolicy, interrupted)
             if (interrupted()) return no("Stopped.")
             val series = dataset.series
             return QxReplayResult.Ready(QxRunReplay(spec.hash(), dataset.provenance.datasetId, series.symbol, series.timeframe, spec.strategy.name,
                 RuleText.parts(spec.strategy) + listOfNotNull(spec.maxHoldingBars?.let { "Latest exit" to "after $it bars" }), windows, parts,
-                if (spec.design < 2) null else same(stored, folds.totalTestTrades, folds.aggregateTestMetrics?.expectancyR), RunNumbers.of(tested, windows.size, spec.seed, spec.statPolicy)))
+                if (spec.design < 2) null else same(stored, folds.totalTestTrades, folds.aggregateTestMetrics?.expectancyR), RunNumbers.of(tested, windows.size, spec.seed, spec.statPolicy, everyWindow = spec.design >= 4)))
         }
 
         private fun net(report: BacktestLabReport) = report.metrics?.netReturnPct?.takeIf { report.status == "OK" && it.isFinite() }

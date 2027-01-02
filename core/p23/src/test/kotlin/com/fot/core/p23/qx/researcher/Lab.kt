@@ -84,11 +84,12 @@ internal class Lab(val dir: File, var clock: Long, val markets: List<ResearchSer
     }
 }
 
-/** As in the archive, the file of a month comes on the third day after it. */
-internal fun archive(wave: (String) -> Double) = { lab: Lab, r: BinanceArchiveRequest ->
+/** As in the archive, the file of a month comes on the third day after it. Another [seed] gives other prices. */
+internal fun archive(wave: (String) -> Double) = archive(0, wave)
+internal fun archive(seed: Long, wave: (String) -> Double) = { lab: Lab, r: BinanceArchiveRequest ->
     val to = YearMonth.parse(r.toMonth).plusMonths(1)
     if (to.atDay(3).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() > lab.clock) BinanceArchiveOutcome.Failed("MONTH_NOT_AVAILABLE", "The archive has no file for ${r.toMonth}.", true)
-    else BinanceArchiveOutcome.Imported(importMade(lab.phone, r.symbol, r.timeframe, YearMonth.parse(r.fromMonth), to, wave(r.symbol)), 1, emptyList())
+    else BinanceArchiveOutcome.Imported(importMade(lab.phone, r.symbol, r.timeframe, YearMonth.parse(r.fromMonth), to, wave(r.symbol), seed), 1, emptyList())
 }
 
 /** A finished mission without the long tests. */
@@ -97,13 +98,13 @@ internal fun Lab.finish(m: ResearchMission, rules: Int, state: MissionState = Mi
         planId = "${m.id}-$i", verdict = "REJECTED", checks = listOf(MissionCheck(RandomEntryTest.METHOD, "FAIL", 0.5, ""))) }, log = m.log + MissionLogEntry(MissionStep.TEST, "", atMs = clock)))
 
 /** Made prices in the form of the archive. With a [wave] they go around their mean, each time in another length, by this part of the price. */
-internal fun importMade(phone: TestPhone, symbol: String, timeframe: Timeframe, from: YearMonth, to: YearMonth, wave: Double): ImportResult {
+internal fun importMade(phone: TestPhone, symbol: String, timeframe: Timeframe, from: YearMonth, to: YearMonth, wave: Double, seed: Long = 0): ImportResult {
     val step = timeframe.minutes * 60_000L
     val start = from.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
     val end = to.atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
     // The same bar has the same price in every download.
     val first = YearMonth.of(2020, 12).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-    val random = Random(symbol.hashCode().toLong())
+    val random = Random(symbol.hashCode().toLong() + seed * 7_919L)
     val mean = ln(1_000.0)
     var price = mean
     var turn = 0.0

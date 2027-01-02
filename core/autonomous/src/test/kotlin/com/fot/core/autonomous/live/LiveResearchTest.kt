@@ -91,6 +91,19 @@ class LiveResearchTest {
         }
     }
 
+    @Test fun a_fixed_rule_learns_nothing_before_a_window_and_says_so() {
+        val events = ResearchEvents()
+        val report = ResearchProbe.within(events, "f") { WalkForwardOptimizer.run(WalkForwardOptimizationRequest(listOf(WalkForwardVariant("base", ResearchStrategyFactory.baseTrend())), series,
+            WalkForwardConfig(inSampleBars = 200, testBars = 40, trainValidationRatios = listOf(0.7), minTrades = 1, minEvaluatedWindows = 1, tradesPerTest = 2), fixedRule = true)) }
+        val said = events.since(0)
+        val began = said.filter { it.kind == WALK_FORWARD_WINDOW_STARTED }
+        assertEquals(report.ratioReports.single().folds.size, began.size)
+        assertTrue(began.joinToString { it.text }, began.isNotEmpty() && began.none { "Trains" in it.text })
+        val scene = LiveScene.after(null, said.takeWhile { it != began.first() } + began.first())!!
+        assertTrue(scene.window!!.fixed && scene.window!!.phase == WindowPhase.CHECK)
+        assertTrue(LiveScene.after(null, said)!!.windows.all { it.fixed && it.phase == WindowPhase.TESTED && it.version == "base" })
+    }
+
     @Test fun a_search_shows_what_was_tried_and_goes_on_after_a_stop() {
         val events = ResearchEvents(nowMs = { 1L })
         fun tried(round: Int, number: Int, t: Double?, kept: Boolean = false) = events.publish { seq, at ->

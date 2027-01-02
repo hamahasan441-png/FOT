@@ -21,11 +21,12 @@ internal object RunNumbers {
     private const val YEAR_MS = 365.25 * 86_400_000
     private const val RUNS = 1_000
 
-    fun of(windows: List<TestedWindow>, all: Int, seed: Long, policy: StatPolicy = StatPolicy.DEFAULT): List<RunNumber> {
+    /** [everyWindow] is true for a plan whose windows all count, whatever the bars before them brought. */
+    fun of(windows: List<TestedWindow>, all: Int, seed: Long, policy: StatPolicy = StatPolicy.DEFAULT, everyWindow: Boolean = false): List<RunNumber> {
         val trades = windows.flatMap { it.report.trades }
-        if (windows.isEmpty()) return listOf(RunNumber("Trades", "0 in 0 of $all test windows", "No window counts, because the bars before them did not support the rule."))
+        if (windows.isEmpty()) return listOf(RunNumber("Trades", "0 in 0 of $all test windows", if (everyWindow) "No window could be tested." else "No window counts, because the bars before them did not support the rule."))
         val out = ArrayList<RunNumber>()
-        out += RunNumber("Trades", "${trades.size} in ${windows.size} of $all test windows", "Only windows whose earlier bars supported the rule count.")
+        out += RunNumber("Trades", "${trades.size} in ${windows.size} of $all test windows", if (everyWindow) "The rule was fixed before the test, so every window counts." else "Only windows whose earlier bars supported the rule count.")
         val years = windows.sumOf { it.spanMs } / YEAR_MS
         // The change of the capital at every bar, also at bars without a position.
         val changes = windows.flatMap { w -> var before = w.initialEquity; w.report.equityCurve.map { now -> (now / before - 1).also { before = now } } }.toDoubleArray()

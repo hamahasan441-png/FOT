@@ -136,6 +136,21 @@ class CampaignsTest {
         assertTrue(c.endedWhy, c.endedWhy.startsWith("Every reason that FOT knows"))
     }
 
+    @Test fun aTestThatCouldNotTellIsNoAnswer() {
+        val lab = lab()
+        lab.run = { m ->
+            lab.failed(m, com.fot.core.autonomous.execution.RandomEntryTest.METHOD)
+            val done = lab.phone.missions.load(m.id)!!
+            lab.phone.missions.save(done.copy(candidates = done.candidates.map { it.copy(verdict = "INCONCLUSIVE", sight = "Up to +0.30 R is still possible, so it cannot tell.", possibleEdgeR = 0.3) }))
+        }
+        lab.begin("After a fast fall", Permission(listOf(BTC), nights = 1, rules = 40))
+        lab.night()
+        val h = lab.now().hypotheses.first()
+        assertEquals(HypothesisState.UNCLEAR to FailureCause.TOO_SMALL_TO_SEE, h.state to h.cause)
+        assertTrue(h.lesson, h.lesson.contains("This is not a no.") && h.lesson.endsWith("Up to +0.30 R is still possible, so it cannot tell."))
+        assertEquals("The tests of this night gave no clear answer.", lab.campaigns.report(lab.now())!!.title)
+    }
+
     @Test fun theNumberOfRulesIsNeverExceededAlsoWithRestarts() {
         var lab = lab("2026-11-20T23:00:00")
         lab.begin(p = Permission(listOf(BTC, ETH), nights = 30, rules = 13))
@@ -277,7 +292,9 @@ class CampaignsTest {
         if (e.stage == FoundStage.SILENT) {
             lab.clock = at("2027-01-05T23:00:00")
             lab.researcher.switch(true)
-            lab.researcher.work(false, lab)
+            // It first asks whether the rules of BTC also work on ETH. The prices of BTC get new bars when a question needs them.
+            var asked = 0
+            while (lab.researcher.dataset(BTC)!!.timeRangeUtc.lastEventMs < e.madeAtMs && asked++ < 5) { lab.researcher.work(false, lab); lab.clock += 86_400_000L }
             assertTrue(lab.researcher.dataset(BTC)!!.timeRangeUtc.lastEventMs > e.madeAtMs)
             assertTrue(lab.researcher.forMission(BTC)!!.timeRangeUtc.lastEventMs < e.madeAtMs)
         }

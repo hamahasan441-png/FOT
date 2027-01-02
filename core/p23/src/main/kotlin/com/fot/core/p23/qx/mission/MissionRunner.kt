@@ -21,6 +21,7 @@ import com.fot.core.autonomous.stats.StatMath
 import com.fot.core.autonomous.stats.StatOutcome
 import com.fot.core.autonomous.stats.StatPolicy
 import com.fot.core.autonomous.stats.TrialRegistry
+import com.fot.core.autonomous.stats.TestSight
 import com.fot.core.indicators.factor.FactorExpression
 import com.fot.core.p23.agent.ResearchMemoryCategory
 import com.fot.core.p23.agent.ResearchMemoryStore
@@ -1104,7 +1105,8 @@ class MissionRunner(
             put(current.copy(state = CandidateState.TESTED, verdict = experiment.verdict, trades = experiment.metrics["oos.trades"]?.toInt() ?: 0, expectancyR = experiment.metrics["oos.expectancyR"],
                 netReturnPct = experiment.metrics["fullPeriod.netReturnPct"], checks = checks, why = if (experiment.verdict == "ACCEPTED") emptyList() else why,
                 experimentId = experiment.experimentId, claimId = dossier.claimId, dossierHash = dossier.dossierHash,
-                notes = dossier.verdicts.filter { it.name == MarketStress.SHIFT }.map { it.reason.take(300) }))
+                notes = dossier.verdicts.filter { it.name == MarketStress.SHIFT }.map { it.reason.take(300) },
+                sight = dossier.verdicts.firstOrNull { it.name == TestSight.POSSIBLE && experiment.verdict != "ACCEPTED" }?.reason.orEmpty(), possibleEdgeR = experiment.metrics["verdict.${TestSight.POSSIBLE}"]))
         }
 
         /** The first reason why each rule failed. The next step changes only what can become better with a change. */
@@ -1313,7 +1315,7 @@ class MissionRunner(
             } else {
                 val t = m.candidates.filter { it.state == CandidateState.TESTED }
                 if (t.isNotEmpty()) stored += claims.add("Mission on $where: ${rules(t.size)} tested, ${m.accepted.size} passed every test. " + t.joinToString(" ") { "${it.draft.recipe.summary()}: ${it.verdict.lowercase()}." }.take(900),
-                    if (m.accepted.isEmpty()) ResearchMemoryCategory.REJECTED_HYPOTHESIS else ResearchMemoryCategory.INCONCLUSIVE_EXPERIMENT, if (m.accepted.isEmpty()) KnowledgeSubject.NEGATIVE else KnowledgeSubject.STRATEGY)
+                    if (m.accepted.isEmpty() && t.none { it.couldNotTell }) ResearchMemoryCategory.REJECTED_HYPOTHESIS else ResearchMemoryCategory.INCONCLUSIVE_EXPERIMENT, if (m.accepted.isEmpty()) KnowledgeSubject.NEGATIVE else KnowledgeSubject.STRATEGY)
             }
             for (c in m.candidates.filter { it.fromPlan.isNotEmpty() && it.state == CandidateState.TESTED }) stored += claims.add(
                 "${c.draft.recipe.summary()}: ${c.origin.replaceFirstChar(Char::lowercase)}, and without a change on $where the result is ${c.verdict.lowercase()}.",

@@ -158,7 +158,8 @@ class OmegaLabUiTest {
         waitUntil { c.labTerminal.datasetFor()?.datasetId == dataset }
         assertEquals(before, c.terminal.state)
         assertEquals(calls, c.research.chartCalls)
-        rule.waitForIdle()
+        // The Lab has the bars a moment before it draws them.
+        waitUntil { rule.onAllNodesWithTag("price_source").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("price_source").assert(hasText("XAUUSD", substring = true) and !hasText("SYNTHETIC", substring = true))
         waitUntil { !c.missionRunning && c.mission?.state?.finished == true }
         rule.waitForIdle()
