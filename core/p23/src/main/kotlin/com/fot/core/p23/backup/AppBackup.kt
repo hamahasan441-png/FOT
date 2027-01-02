@@ -2,6 +2,7 @@ package com.fot.core.p23.backup
 
 import com.fot.core.p23.common.Hashing
 import com.fot.core.p23.marketdata.fetch.BoundedZipExtractor
+import com.fot.core.p23.storage.filesBelow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.ByteArrayOutputStream
@@ -78,7 +79,7 @@ class AppBackup(
     }
 
     private fun list(priceHistory: Boolean): List<String> = ROOTS.flatMap { top ->
-        File(root, top).walkTopDown().filter { it.isFile }.map { it.relativeTo(root).invariantSeparatorsPath }.filter { belongs(it) && (priceHistory || !isPrice(it)) }
+        File(root, top).filesBelow().map { it.relativeTo(root).invariantSeparatorsPath }.filter { belongs(it) && (priceHistory || !isPrice(it)) }
     }.sorted()
 
     /** Writes the backup to [out] and closes it. Only [password] opens it again, when there is one. */
@@ -207,7 +208,7 @@ class AppBackup(
     fun cancel() { agreed.delete(); fresh.deleteRecursively() }
 
     /** Bytes of the data from before the last restore, or null when there is none. */
-    fun earlierBytes(): Long? = earlier.takeIf { File(it, DATA).isDirectory }?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() }
+    fun earlierBytes(): Long? = earlier.takeIf { File(it, DATA).isDirectory }?.filesBelow()?.sumOf { it.length() }
 
     fun deleteEarlier() { earlier.deleteRecursively() }
 

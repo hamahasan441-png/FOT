@@ -5,6 +5,7 @@ import com.fot.core.model.FuturesState
 import com.fot.core.model.Timeframe
 import com.fot.core.p23.storage.P23JsonStore
 import com.fot.core.p23.storage.StoreLoadResult
+import com.fot.core.p23.storage.filesBelow
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileOutputStream
@@ -298,7 +299,7 @@ class FileDatasetCatalog(
     private fun full(used: Long, limit: Long) = RegisterOutcome.Failed("STORAGE_LIMIT",
         "Market data may take ${limit / 1_000_000} MB and takes ${used / 1_000_000} MB. Remove a dataset or raise the limit in Settings.")
 
-    private fun bytes(dir: File): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    private fun bytes(dir: File): Long = dir.filesBelow().sumOf { it.length() }
 
     fun sizeBytes(): Long = bytes(baseDir)
     /** Storage of the datasets that were removed. They stay on the phone until [deleteRemoved]. */

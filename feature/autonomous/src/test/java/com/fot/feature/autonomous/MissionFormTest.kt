@@ -10,6 +10,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 class MissionFormTest {
     @get:Rule val temp = TemporaryFolder()
@@ -142,5 +144,22 @@ class MissionFormTest {
         now = 10
         assertEquals(107L, s.bytes())
         assertEquals(0L, StoredBytes(File(dir, "none")).bytes())
+    }
+
+    /** The search asks for the bytes while the chat saves itself in the same folder. That stopped the mission. */
+    @Test fun theStorageIsCountedWhileOtherFilesAreSaved() {
+        val dir = temp.newFolder()
+        File(dir, "mission.json").writeBytes(ByteArray(100))
+        val over = AtomicBoolean()
+        val savers = List(4) { n ->
+            thread { while (!over.get()) File(dir, "$n.tmp").apply { writeBytes(ByteArray(1)) }.renameTo(File(dir, "$n.json")) }
+        }
+        try {
+            val s = StoredBytes(dir, restMs = 0)
+            repeat(20_000) { val n = s.bytes(); assertTrue("$n", n in 100L..108L) }
+        } finally {
+            over.set(true)
+            savers.forEach { it.join() }
+        }
     }
 }

@@ -1101,3 +1101,28 @@ Found on the way:
 Not run: a phone, an emulator, a paid model, the release and benchmark APKs.
 
 **Next step:** test several markets together. A slow rule needs a large edge on one market, and more trades can only come from more markets.
+
+### The failed check of pull request 89
+
+One of the two check runs over commit `4306d7c8` failed, and the other one passed. `MasterAiChatTest` waited 60 s for a mission to end with "needs data".
+
+- **Cause (DEF-059):** a mission counts the files of the research before it begins (`StoredBytes`). FOT saves a file under another name and then renames
+  it. When the chat saved itself in that moment, a counted file was gone between two looks at it. `walkTopDown` of Kotlin answers that with an
+  `AssertionError`, and the mission stopped with "rootFile must be verified to be file beforehand". Kotlin checks this only where assertions are on, as in
+  every test. Android leaves them off in an app, so a mission on a phone does not stop for this reason.
+- **Proof:** the test repeated alone failed 3 times in 2,250 runs, at the same line as on GitHub. The third time the state of the app was written
+  down, and it held the message above. The log on GitHub shows only the line, so for that run the cause is concluded and not read.
+- **Repair:** `File.filesBelow` leaves out a file that is gone. All seven places that count or list stored files use it now.
+- **A second test that failed now and then (DEF-060),** found by the full run after the repair: `OmegaLabUiTest.startBacktestResearchesExactlyTheChosenDaysInTheLab`
+  looked once for the source of the prices, as soon as the Lab had the bars. In 1 of 400 runs the chart came 73 ms later. The test waits for it now and
+  demands the same as before. The app is not changed.
+- **Looked at and not the cause:** the messages of the main thread, the clock at night, memory, slow storage, and the work in the background without a screen.
+
+| Command | Exit code | Result |
+|---|---|---|
+| `MissionFormTest.theStorageIsCountedWhileOtherFilesAreSaved` with the old way of counting | 1 | The same message as in the repeated run |
+| The same with the repair | 0 | 20,000 counts beside four threads that save, 0 failed |
+| `StoredFilesTest` with `walkTopDown` in its place, then with the repair | 1, 0 | The old way fails, the new one passes |
+| `:core:p23:test`, `:feature:autonomous:testDebugUnitTest`, `:app:testDebugUnitTest`, with `--continue` | 1 | 1,390, 43 and 438 tests, 1 failed: DEF-060. 11 skipped, 25 min 18 s |
+| The test of DEF-060 400 times on a busy machine, before and after its repair | 1, 0 | 1 failed, then 0 |
+| `:app:testDebugUnitTest` again, after both repairs | 0 | 438 tests, 0 failed, 11 min 48 s |

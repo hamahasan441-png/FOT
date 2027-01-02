@@ -24,6 +24,7 @@ import com.fot.core.designsystem.components.FotPanelStyle
 import com.fot.core.designsystem.components.FotText
 import com.fot.core.designsystem.components.FotTextField
 import com.fot.core.designsystem.theme.FotTheme
+import com.fot.core.p23.storage.filesBelow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -34,7 +35,7 @@ internal class StoredPart(val label: String, val bytes: Long) {
         private val PARTS = listOf("Datasets" to listOf("datasets"), "Bid and ask of ticks" to listOf("quotes"), "Files of downloads and imports" to listOf("archive-download", "dataset-import"),
             "Research, desk and conversations" to listOf("p2.2"))
 
-        private fun size(f: File): Long = f.walkTopDown().filter(File::isFile).sumOf(File::length)
+        private fun size(f: File): Long = f.filesBelow().sumOf(File::length)
 
         /** The parts of [folder]. What is not named is in the last one, so the sum is everything. */
         fun of(folder: File): List<StoredPart> {
